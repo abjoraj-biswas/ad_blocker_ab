@@ -10,3 +10,6 @@ desktop-app/*.spec
 desktop-app/icon.iconset/
 # OS
 .DS_Store
+
+# Local pre-restyle backup (git history already has the old version)
+_backup-before-theme/

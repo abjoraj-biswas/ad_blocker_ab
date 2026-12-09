@@ -30,18 +30,16 @@ function render() {
 
   app.dataset.state = !enabled ? 'off' : paused ? 'paused' : 'on';
   $('powerSwitch').setAttribute('aria-checked', String(enabled));
-  $('statusText').textContent = !enabled
-    ? 'Protection is off'
-    : paused
-      ? 'Paused on this site'
-      : 'Protection is on';
+  const status = $('statusText');
+  status.textContent = !enabled ? 'Off' : paused ? 'Paused' : 'Protected';
+  status.classList.toggle('is-on', enabled && !paused);
 
   $('hostName').textContent = host || 'No website';
   $('hostName').title = host || '';
 
   const pauseBtn = $('pauseBtn');
   pauseBtn.disabled = !host || !enabled;
-  pauseBtn.textContent = paused ? 'Resume on this site' : 'Pause on this site';
+  pauseBtn.textContent = paused ? 'Resume blocking' : 'Pause on this site';
   pauseBtn.classList.toggle('resume', paused);
 
   $('pageCount').textContent = fmt.format(pageBlocked);
@@ -65,7 +63,7 @@ async function init() {
     try {
       await send('setEnabled', { enabled: !state.enabled });
       await refresh();
-      showHint('Reload the page to apply the change.');
+      showHint('Reload the page to apply the change');
     } catch (err) {
       showHint(err.message, true);
     }

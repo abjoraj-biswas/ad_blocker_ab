@@ -14,6 +14,38 @@ There are no analytics, no accounts and no outside servers. The only network req
 the blocklist downloads, and those happen only when you ask for them (or every 7 days, if you
 turn that on in the desktop app).
 
+## Design: one theme for both apps
+
+The extension and the desktop app share one look: the logo in `logo/`, the font DM Sans,
+and one set of design tokens.
+
+| Folder / file | What it is |
+|---|---|
+| `logo/` | The logo ("The Cut"): app icon, mark, menu bar icon. See `logo/brand-sheet.png`. |
+| `design/tokens.json` | **The single source of truth**: colours (light and dark), font sizes, spacing, corner radius. |
+| `design/build-tokens.js` | Generates `chrome-extension/styles/tokens.css` and `desktop-app/theme.py` from the tokens. |
+| `chrome-extension/styles/components.css` | Shared extension components: toggle, pill, stat card, buttons, inputs, list rows. |
+| `chrome-extension/fonts/`, `desktop-app/assets/fonts/` | DM Sans, bundled locally (SIL Open Font License, see `OFL.txt`). No web fonts. |
+
+Colours: **Signal** `#EE4B2B` (brand, toggles, big numbers), **Ink** `#16130F` (text),
+**Paper** `#F5F0E8` (background). Buttons use a slightly deeper red, `#D63F21`, so white text
+on them passes WCAG AA contrast. Both UIs follow the system light or dark mode. The desktop
+app can also be set to always use light or dark, under Settings → Appearance.
+
+**To change a colour or size**, edit `design/tokens.json`, then run:
+
+```bash
+cd adblocker
+node design/build-tokens.js      # regenerates tokens.css and theme.py
+```
+
+Reload the extension and restart the app (or rebuild the .app). Don't edit `tokens.css` or
+`theme.py` by hand, because the script overwrites them.
+
+**To change the logo**, replace the files in `logo/` and run
+`node chrome-extension/scripts/generate-icons.js` and `python desktop-app/make_icons.py`
+(`build.sh` runs `make_icons.py` for you).
+
 ---
 
 ## 1. Chrome extension
@@ -52,7 +84,7 @@ cd adblocker/chrome-extension
 node scripts/build-rules.js             # curated list + EasyList (downloads easylist.txt)
 node scripts/build-rules.js --privacy   # …plus EasyPrivacy
 node scripts/build-rules.js --offline   # curated list only (~230 rules), no network
-node scripts/generate-icons.js          # icons/icon{16,32,48,128}.png
+node scripts/generate-icons.js          # copies icons from ../logo into icons/
 node scripts/validate.js                # check manifest + rules before loading
 ```
 

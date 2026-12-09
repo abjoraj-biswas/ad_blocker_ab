@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="180 180 664 664">
+  <defs>
+    <clipPath id="urt"><polygon points="-512,-562.9116882454314 1536,1485.0883117545686 1536,-1000"/></clipPath>
+    <clipPath id="llt"><polygon points="-512,-461.08831175456856 1536,1586.9116882454314 -1000,2000"/></clipPath>
+  </defs>
+  <g fill="#000000">
+    <g transform="translate(20,20)"><circle cx="512" cy="512" r="300" clip-path="url(#urt)"/></g>
+    <g transform="translate(-20,-20)"><circle cx="512" cy="512" r="300" clip-path="url(#llt)"/></g>
+  </g></svg>

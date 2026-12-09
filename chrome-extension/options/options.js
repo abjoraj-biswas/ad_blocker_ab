@@ -39,11 +39,10 @@ function renderList(key, domains) {
     const name = document.createElement('span');
     name.textContent = domain; // textContent: never inject HTML
     const btn = document.createElement('button');
-    btn.className = 'remove';
+    btn.className = 'btn ghost remove';
     btn.type = 'button';
-    btn.title = `Remove ${domain}`;
     btn.setAttribute('aria-label', `Remove ${domain}`);
-    btn.textContent = '×';
+    btn.textContent = 'Remove';
     btn.addEventListener('click', async () => {
       try {
         await send(key === 'allowlist' ? 'removeAllow' : 'removeCustom', { domain });
@@ -135,7 +134,7 @@ function wireMisc() {
     try {
       await send('setEnabled', { enabled: on });
       await load();
-      toast(on ? 'Protection enabled' : 'Protection disabled');
+      toast(on ? 'Protection on' : 'Protection off');
     } catch (err) {
       toast(err.message, true);
     }
