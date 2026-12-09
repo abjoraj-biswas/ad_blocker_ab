@@ -85,6 +85,7 @@
   --c-signal-hover: #C83A1E;
   --c-signal-soft: #FCE3DC;
   --c-signal-ink: #B8321A;
+  --c-signal-tint: #F7A592;
   --c-on-signal: #FFFFFF;
   --c-ink: #16130F;
   --c-ink-muted: #6B655D;
@@ -105,6 +106,7 @@
     --c-signal-hover: #E5502F;
     --c-signal-soft: #3A1D15;
     --c-signal-ink: #FF7A5C;
+    --c-signal-tint: #FFB8A6;
     --c-on-signal: #FFFFFF;
     --c-ink: #F5F0E8;
     --c-ink-muted: #A39C92;

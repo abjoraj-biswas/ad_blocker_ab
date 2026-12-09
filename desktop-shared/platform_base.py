@@ -39,7 +39,7 @@ from pathlib import Path
 import legacy
 
 APP_NAME = "Snip"
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.1"
 TAGLINE = "Snip: cut out ads and trackers."
 SHARED_DIR = Path(__file__).resolve().parent
 
@@ -410,6 +410,13 @@ class Platform:
     # ---- process / window hooks (called by the shared UI) -------------------
     def prepare_process(self) -> None:
         """Called once before any window exists (DPI awareness etc.)."""
+
+    def watch_scrolling(self) -> None:
+        """Start collecting exact trackpad distances, where Tk rounds them."""
+
+    def scrolled_pixels(self) -> float | None:
+        """The exact distance since the last call; None: use Tk's own number."""
+        return None
 
     def register_font(self, path: str) -> bool:
         """Make a .ttf visible to this process only. True on success."""

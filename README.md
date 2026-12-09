@@ -1,7 +1,7 @@
 # Snip
 
 **Snip: cut out ads and trackers.** A personal ad blocker: a Chrome extension plus a desktop
-app for **macOS** and **Windows**. Version 1.2.0 (extension) / 1.3.0 (desktop apps).
+app for **macOS** and **Windows**. Version 1.2.0 (extension) / 1.3.1 (desktop apps).
 
 | Part | What it blocks | How |
 |---|---|---|
