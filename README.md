@@ -618,7 +618,8 @@ The example is 1.5.0.
    ```
 2. **Write about it:** add `## [1.5.0] - <date>` to `CHANGELOG.md`, write
    `release/RELEASE_NOTES_v1.5.0.md` (copy the last one, and change the version in its links), and
-   put the screenshots in `release/screenshots/v1.5.0/`. Keep the `<!-- checksums -->` line: the
+   put the screenshots in `release/screenshots/v1.5.0/`. Write each paragraph of the notes on one
+   line, because GitHub shows every line break in release notes. Keep the `<!-- checksums -->` line: the
    workflow replaces it with the real checksums. Check everything:
 
    ```bash
