@@ -25,6 +25,7 @@
 
 #define AppName "Snip"
 #define AppVersion "1.3.1"
+#define AppURL "https://github.com/abjoraj-biswas/snip"
 #define AppExe "Snip.exe"
 #define HostExe "SnipHost.exe"
 #define OldName "MyAdBlocker"
@@ -36,6 +37,9 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppName}
+AppPublisherURL={#AppURL}
+AppSupportURL={#AppURL}/issues
+AppUpdatesURL={#AppURL}/releases/latest
 AppComments=Snip: cut out ads and trackers.
 VersionInfoVersion={#AppVersion}
 VersionInfoDescription=Snip: cut out ads and trackers.
