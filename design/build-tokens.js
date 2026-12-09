@@ -6,7 +6,7 @@
  *
  * Writes:
  *   chrome-extension/styles/tokens.css   CSS custom properties (light + dark)
- *   desktop-app/theme.py                 Python constants for CustomTkinter
+ *   desktop-shared/theme.py              Python constants for CustomTkinter
  *
  * Both UIs read colours, sizes and spacing ONLY from these generated files.
  */
@@ -94,7 +94,7 @@ TOGGLE_HEIGHT = ${t.size.toggleHeight}
 
 const out = [
   ['chrome-extension/styles/tokens.css', css()],
-  ['desktop-app/theme.py', py()],
+  ['desktop-shared/theme.py', py()],
 ];
 for (const [rel, text] of out) {
   const file = path.join(ROOT, rel);

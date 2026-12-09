@@ -1,11 +1,42 @@
 # MyAdBlocker
 
-A personal ad blocker in two parts:
+A personal ad blocker: a Chrome extension plus a desktop app for **macOS** and **Windows**.
 
 | Part | What it blocks | How |
 |---|---|---|
 | **`chrome-extension/`** | Ads, trackers, leftover ad boxes, YouTube video ads, in Chrome | Manifest V3 `declarativeNetRequest` rules, cosmetic CSS, a YouTube script |
-| **`desktop-app/`** | Ad/tracker domains for **every app and browser** on your Mac | A managed section of `/etc/hosts` |
+| **Desktop app** (`desktop-mac/`, `desktop-windows/`) | Ad/tracker domains for **every app and browser** on the computer | A managed section of the system hosts file |
+
+### Folder layout
+
+```
+adblocker/
+  chrome-extension/   the Chrome extension
+  design/             tokens.json + build-tokens.js (one theme for everything)
+  logo/               the logo artwork, all sizes
+  desktop-shared/     ALL desktop app logic, used by both apps:
+                        hosts_manager.py  the marked hosts-file section (pure, tested)
+                        blocklists.py     download + parse + merge the lists
+                        controller.py     what the UI and the CLI call
+                        settings.py, fonts.py, theme.py (generated), ui.py
+                        platform_base.py  the OS interface the UI/controller talk to
+                        app_main.py       startup + command line, shared by both apps
+                        status_icon.py, single_instance.py, iconkit.py
+                        assets/           DM Sans fonts, mark.png, icon.png
+                        tests/            run on any OS
+  desktop-mac/        main.py, platform_mac.py, menubar.py, make_icons.py,
+                      build.sh, MyAdBlocker.spec, requirements.txt, tests/
+  desktop-windows/    main.py, platform_windows.py, tray.py, make_icons.py,
+                      build.bat, MyAdBlocker.spec, requirements.txt,
+                      installer/MyAdBlocker.iss, tests/
+  .github/workflows/  build-windows.yml, build-mac.yml (GitHub Actions)
+```
+
+Each app's `main.py` is a few lines: it makes `../desktop-shared` importable (when run from
+source), installs its platform (`MacPlatform` / `WindowsPlatform`) and starts the shared app.
+The UI and controller only ever talk to the `Platform` interface, never to OS-specific code.
+Each `MyAdBlocker.spec` bundles `desktop-shared` and its assets, so each built app is
+self-contained.
 
 Use both. The hosts file can only block whole domains, so it can't touch ads served from the
 same domain as the content (YouTube, for example). The extension covers that.
@@ -23,9 +54,9 @@ and one set of design tokens.
 |---|---|
 | `logo/` | The logo ("The Cut"): app icon, mark, menu bar icon. See `logo/brand-sheet.png`. |
 | `design/tokens.json` | **The single source of truth**: colours (light and dark), font sizes, spacing, corner radius. |
-| `design/build-tokens.js` | Generates `chrome-extension/styles/tokens.css` and `desktop-app/theme.py` from the tokens. |
+| `design/build-tokens.js` | Generates `chrome-extension/styles/tokens.css` and `desktop-shared/theme.py` from the tokens. |
 | `chrome-extension/styles/components.css` | Shared extension components: toggle, pill, stat card, buttons, inputs, list rows. |
-| `chrome-extension/fonts/`, `desktop-app/assets/fonts/` | DM Sans, bundled locally (SIL Open Font License, see `OFL.txt`). No web fonts. |
+| `chrome-extension/fonts/`, `desktop-shared/assets/fonts/` | DM Sans, bundled locally (SIL Open Font License, see `OFL.txt`). No web fonts. |
 
 Colours: **Signal** `#EE4B2B` (brand, toggles, big numbers), **Ink** `#16130F` (text),
 **Paper** `#F5F0E8` (background). Buttons use a slightly deeper red, `#D63F21`, so white text
@@ -43,8 +74,8 @@ Reload the extension and restart the app (or rebuild the .app). Don't edit `toke
 `theme.py` by hand, because the script overwrites them.
 
 **To change the logo**, replace the files in `logo/` and run
-`node chrome-extension/scripts/generate-icons.js` and `python desktop-app/make_icons.py`
-(`build.sh` runs `make_icons.py` for you).
+`node chrome-extension/scripts/generate-icons.js` and `make_icons.py` in `desktop-mac/` or
+`desktop-windows/` (`build.sh` / `build.bat` run it for you).
 
 ---
 
@@ -94,9 +125,9 @@ node scripts/validate.js                # check manifest + rules before loading
 
 ---
 
-## 2. Desktop app (macOS)
+## 2. Desktop app: how it works (both platforms)
 
-The app adds this block to the end of `/etc/hosts` and never changes any line outside it:
+The app adds this block to the end of the hosts file and never changes any line outside it:
 
 ```
 # >>> MyAdBlocker START
@@ -106,17 +137,30 @@ The app adds this block to the end of `/etc/hosts` and never changes any line ou
 # >>> MyAdBlocker END
 ```
 
-**Safety**
+- The first time it writes, it backs up the original to `hosts.myadblocker.bak` next to the
+  hosts file.
+- Every write is atomic (temp file in the same folder, then a rename), then read back to check
+  that security software didn't silently undo it, then the DNS cache is flushed.
+- If the markers are ever damaged (a START with no END, say), the app refuses to write and
+  tells you.
+- Same features, UI and theme on both platforms:
+  - Dashboard, Blocklists (StevenBlack, AdGuard DNS, OISD small), Custom block list and
+    allowlist (the allowlist wins), Settings (start at login, auto-update every 7 days,
+    restore original, appearance).
+  - A menu bar (Mac) / system tray (Windows) icon with Enable, Disable, Open and Quit; it's in
+    colour when on and grey when off. Closing the window keeps the app running there.
+  - Only one copy runs. Opening it again brings the existing window to the front.
+- Command line (both platforms): `--status`, `--enable`, `--disable`, `--update`, `--restore`,
+  and `--background` (start hidden; used at login).
 
-- The app runs as your normal user, never as root.
-- Each change asks for your password in the standard macOS dialog. One small script then:
-  1. backs up the original to `/etc/hosts.myadblocker.bak` (first time only),
-  2. copies the new file next to the old one,
-  3. swaps it in with one atomic `mv`,
-  4. runs `dscacheutil -flushcache; killall -HUP mDNSResponder`.
-- If anything fails, or you cancel the password prompt, `/etc/hosts` is left exactly as it was.
-- If the markers are ever damaged (a START with no END, say), the app refuses to write
-  anything and tells you.
+---
+
+## 3. macOS app (`desktop-mac/`)
+
+**Safety:** the app runs as your normal user, never as root. Each change asks for your password
+in the standard macOS dialog, then one small root script backs up, swaps the file in with one
+atomic `mv`, and runs `dscacheutil -flushcache; killall -HUP mDNSResponder`. If anything fails
+or you cancel, `/etc/hosts` is left exactly as it was.
 
 ### Run from source
 
@@ -124,117 +168,193 @@ Requires Python 3.10+ **with Tk**. The [python.org installer](https://www.python
 includes it. With Homebrew's Python, run `brew install python-tk` first.
 
 ```bash
-cd adblocker/desktop-app
+cd adblocker/desktop-mac
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python main.py
 ```
 
 ### Build the .app
 
 ```bash
-cd adblocker/desktop-app
+cd adblocker/desktop-mac
 ./build.sh
 ```
 
-This installs the requirements into `.venv`, runs the tests, generates `icon.icns`, builds
-**`dist/MyAdBlocker.app`** with PyInstaller and ad-hoc signs it. Drag it to **/Applications**.
+This installs the requirements into `desktop-mac/.venv`, runs the shared and macOS tests,
+generates the icons, builds **`desktop-mac/dist/MyAdBlocker.app`** from `MyAdBlocker.spec` and
+ad-hoc signs it. Drag it to **/Applications**. (GitHub Actions also builds it: see section 5.)
 
 **First launch: "unidentified developer".** The app isn't notarized (that needs a paid Apple
-Developer account), so macOS will refuse to open it with a double-click the first time.
-**Right-click (or Control-click) the app → Open → Open.** If you still get a warning, go to
-**System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to
-MyAdBlocker. You only need to do this once.
+Developer account). **Right-click (or Control-click) the app → Open → Open.** If you still get
+a warning, go to **System Settings → Privacy & Security** and click **Open Anyway**. Only once.
 
-### Using it
-
-- **Dashboard**: the Protection switch, status (Protected / Not protected), the number of
-  domains blocked, and when the lists were last updated.
-- **Blocklists**: tick the sources you want and click **Update now**. The download runs in the
-  background with a progress bar. The lists are merged, de-duplicated and written as
-  `0.0.0.0 domain` lines.
-  - StevenBlack Unified (~80k domains, on by default)
-  - AdGuard DNS filter (~200k)
-  - OISD small (~65k)
-
-  All three together come to about 290k domains. That works, but one or two lists is plenty.
-- **Custom**: your own domains to block, plus an **allowlist** of domains that must never be
-  blocked. The allowlist wins, and it covers subdomains too.
-- **Settings**: **Start at login** (adds `~/Library/LaunchAgents/com.myadblocker.app.plist`;
-  the app starts hidden in the menu bar), **Update blocklists automatically** (every 7 days),
-  **Restore original hosts file**, and buttons to open the logs and settings folders.
-- **Menu bar icon** (red when on, grey when off): Enable, Disable, Open, Quit. Closing the
-  window keeps the app running in the menu bar. Use **Quit** in the menu or **⌘Q** to really
-  quit.
-
-### Updating the blocklists
-
-- **Manually:** go to **Blocklists → Update now** (you'll be asked for your password if
-  protection is on).
-- **Automatically:** in **Settings → Update blocklists automatically**, the lists are
-  re-downloaded every 7 days while the app runs. The password prompt appears only if the
-  list actually changed.
-- **From Terminal:** `.venv/bin/python main.py --update` (also `--enable`, `--disable`,
-  `--restore`, `--status`).
-
-### Where things are stored
+### Where things are stored (macOS)
 
 | What | Where |
 |---|---|
-| Settings | `~/Library/Application Support/MyAdBlocker/settings.json` |
-| Downloaded list cache | `~/Library/Application Support/MyAdBlocker/blocklist_cache.txt` |
+| Hosts file / backup | `/etc/hosts` / `/etc/hosts.myadblocker.bak` |
+| Settings + list cache | `~/Library/Application Support/MyAdBlocker/` |
 | Log | `~/Library/Logs/MyAdBlocker/myadblocker.log` |
-| Original hosts backup | `/etc/hosts.myadblocker.bak` |
+| Start at login | `~/Library/LaunchAgents/com.myadblocker.app.plist` |
 
-### Getting your old hosts file back
+### Getting your old hosts file back (macOS)
 
-- In the app: **Settings → Restore original…**
-- Or turn protection off, which removes only MyAdBlocker's section.
-- As a last resort, in Terminal:
-
-  ```bash
-  sudo cp /etc/hosts.myadblocker.bak /etc/hosts
-  sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
-  ```
-
-### Tests
+In the app: **Settings → Restore original…**, or just turn protection off (removes only our
+section). Last resort, in Terminal:
 
 ```bash
-cd adblocker/desktop-app
-.venv/bin/python -m pytest -q
+sudo cp /etc/hosts.myadblocker.bak /etc/hosts
+sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
 ```
 
-The tests check four things:
+---
 
-- **The section writer:** it keeps your own lines, replaces only our section, appends one when
-  it's missing, applies the allowlist, preserves CRLF line endings, and refuses damaged markers.
-- **The real write path:** backup once, atomic replace, restore, and odd bytes surviving
-  unchanged. They run against a temp file, never `/etc/hosts`.
-- **The root script and AppleScript quoting:** both are actually executed, unprivileged, in a
-  temp folder.
-- **The LaunchAgent and the blocklist parser.**
+## 4. Windows app (`desktop-windows/`)
 
-To try the app on a copy of your hosts file (no password needed):
+**How it differs from the Mac app:**
+
+- **Admin rights:** the built `MyAdBlocker.exe` asks for administrator rights (UAC) when it
+  starts, because it writes `C:\Windows\System32\drivers\etc\hosts`. When run from source
+  without admin rights, it relaunches itself through the UAC prompt.
+- **Writing:** temp file + `os.replace`. If the hosts file has the **read-only** attribute, the
+  app clears it, writes, and puts it back (even if the write fails).
+- **DNS:** `ipconfig /flushdns`, run hidden.
+- **Start with Windows:** a Task Scheduler task called **MyAdBlocker** that runs at sign-in
+  "with highest privileges", so there's no UAC prompt at every boot. Turning the setting off
+  deletes the task.
+- **Look:** DM Sans is loaded privately for the app (falls back to Segoe UI); the window follows
+  the Windows light/dark setting, including a dark title bar; it's sharp on high-DPI screens.
+
+### Where things are stored (Windows)
+
+| What | Where |
+|---|---|
+| Hosts file / backup | `C:\Windows\System32\drivers\etc\hosts` / `hosts.myadblocker.bak` next to it |
+| Settings + list cache | `%APPDATA%\MyAdBlocker\` |
+| Log | `%LOCALAPPDATA%\MyAdBlocker\logs\myadblocker.log` |
+| Start with Windows | Task Scheduler → Task Scheduler Library → **MyAdBlocker** |
+
+### Option A: build it on a Windows PC
+
+1. Install **Python 3.10+** from [python.org](https://www.python.org/downloads/) (tick
+   *Add python.exe to PATH*; Tk is included by default).
+2. Copy or clone the whole `adblocker` folder (the app needs `desktop-shared`, `logo` and
+   `desktop-windows` side by side).
+3. In a Command Prompt:
+
+   ```bat
+   cd adblocker\desktop-windows
+   build.bat
+   ```
+
+   This creates `.venv`, installs the requirements, runs the tests, makes `icon.ico`, and
+   builds **`desktop-windows\dist\MyAdBlocker\MyAdBlocker.exe`** (windowed, `--uac-admin`).
+4. *(Optional) installer:* install [Inno Setup 6](https://jrsoftware.org/isdl.php), then:
+
+   ```bat
+   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\MyAdBlocker.iss
+   ```
+
+   → `desktop-windows\installer\Output\MyAdBlocker-Setup.exe`
+
+Run from source instead: `cd adblocker\desktop-windows`, `py -3 -m venv .venv`,
+`.venv\Scripts\python -m pip install -r requirements.txt`, `.venv\Scripts\python main.py`.
+
+### Option B: let GitHub build it (no Windows PC needed to build)
+
+Push the repo to GitHub. The **Build Windows app** workflow (`.github/workflows/build-windows.yml`)
+runs on every push, or by hand from **Actions → Build Windows app → Run workflow**. It runs the
+tests, builds with PyInstaller, smoke-tests the `.exe` on a copy of the hosts file, builds the
+installer with Inno Setup, and uploads **MyAdBlocker-Setup.exe**. Download it from the run's
+page under **Artifacts** (it comes zipped; unzip it).
+
+### Install on Windows
+
+1. Run **MyAdBlocker-Setup.exe**. Windows SmartScreen may say *"Windows protected your PC"*
+   because the installer isn't code-signed: click **More info → Run anyway**.
+2. Choose whether you want a desktop shortcut. You get a Start Menu entry either way.
+3. Start MyAdBlocker and click **Yes** in the UAC prompt (every launch, except when it starts
+   automatically at sign-in).
+4. Flip the switch on. The icon lives in the system tray (it may be under the **^** overflow
+   arrow; drag it onto the taskbar to keep it visible). Left-click it to open the window.
+
+### Uninstall on Windows
+
+**Settings → Apps → Installed apps → MyAdBlocker → Uninstall** (or the Start Menu's
+*Uninstall MyAdBlocker*). The uninstaller:
+
+- closes the app,
+- runs `MyAdBlocker.exe --uninstall`, which **removes MyAdBlocker's section** from the hosts file.
+  That gives you back your original file, while keeping any lines you added yourself since.
+  If the markers were damaged, it restores the original from `hosts.myadblocker.bak` instead.
+- deletes the **MyAdBlocker** start-up task and flushes the DNS cache.
+
+It leaves `%APPDATA%\MyAdBlocker` (your settings) and the backup file, in case you reinstall.
+Delete them by hand if you want them gone.
+
+### Windows Defender (important)
+
+Windows Defender often treats *any* program that edits the hosts file as suspicious and may
+report **`SettingsModifier:Win32/HostsFileHijack`**, then undo the change. MyAdBlocker reads the
+file back after every write, so if that happens you get a clear message instead of a false
+"Protected". To allow it:
+
+1. Open **Windows Security → Virus & threat protection → Protection history**.
+2. Open the blocked item about the hosts file and choose **Actions → Allow on device**,
+   **or** go to **Virus & threat protection settings → Exclusions → Add or remove exclusions →
+   Add an exclusion → File** and choose `C:\Windows\System32\drivers\etc\hosts`.
+3. Turn protection on again in MyAdBlocker.
+
+Other antivirus programs have similar "allow" or "exclusion" settings.
+
+### Getting your old hosts file back (Windows)
+
+In the app: **Settings → Restore original…**, or turn protection off. Last resort, in a
+Command Prompt opened **as administrator**:
+
+```bat
+copy /Y C:\Windows\System32\drivers\etc\hosts.myadblocker.bak C:\Windows\System32\drivers\etc\hosts
+ipconfig /flushdns
+```
+
+---
+
+## 5. Tests and CI
+
+All suites run on a Mac (the Windows tests fake the Windows APIs and commands):
+
+```bash
+cd adblocker/desktop-mac
+.venv/bin/python -m pytest -q ../desktop-shared/tests   # shared logic, any OS
+.venv/bin/python -m pytest -q tests                     # macOS platform
+.venv/bin/python -m pytest -q ../desktop-windows/tests  # Windows platform (mocked)
+```
+
+Run each folder separately (both apps have a `main.py`, so one combined run would mix them up).
+
+- **Shared:** the section writer (keeps your lines, CRLF, allowlist, damaged markers), backup
+  once, atomic write, restore, a reverted write being detected, the controller end to end,
+  uninstall cleanup, the blocklist parser, settings, single instance.
+- **macOS:** the root script and AppleScript quoting (actually executed, unprivileged, in a temp
+  folder), the cancelled password prompt, the LaunchAgent, font registration.
+- **Windows (mocked):** paths, the read-only attribute (cleared, then restored, even on
+  failure), `ipconfig /flushdns` with `CREATE_NO_WINDOW`, the `schtasks` arguments and task XML,
+  the UAC relaunch logic, the mutex, fonts, DPI, the dark title bar and the Defender message.
+
+Try either app on a **copy** of the hosts file (no password or admin needed):
 
 ```bash
 cp /etc/hosts /tmp/hosts-test
 MYADBLOCKER_HOSTS=/tmp/hosts-test .venv/bin/python main.py
 ```
 
-### Windows (future)
+**GitHub Actions** (`.github/workflows/`), on every push and by hand (*Run workflow*):
 
-The code is cross-platform. On Windows the app relaunches itself as administrator (UAC) and
-uses:
-
-- `C:\Windows\System32\drivers\etc\hosts`
-- `ipconfig /flushdns`
-- `%APPDATA%\MyAdBlocker`
-- a Task Scheduler task (with highest privileges) for start at login
-
-To build it, run **`build.bat`** on a Windows PC to get `dist\MyAdBlocker.exe`. It hasn't been
-tested on Windows yet. Windows Defender may flag hosts-file changes as
-`SettingsModifier:Win32/HostsFileHijack`. If it does, go to **Windows Security → Virus & threat
-protection → Protection history**, open the entry and choose **Allow on device**.
+- `build-windows.yml` (windows-latest): tests → PyInstaller → Inno Setup → artifact
+  **MyAdBlocker-Setup**.
+- `build-mac.yml` (macos-latest): `build.sh` (tests included) → artifact **MyAdBlocker-mac**
+  (`MyAdBlocker-mac.zip`). Same "unidentified developer" step on first launch.
 
 ---
 
@@ -243,34 +363,40 @@ protection → Protection history**, open the entry and choose **Allow on device
 - **Same-domain ads.** Hosts-file blocking works on whole domains. YouTube, Facebook and
   Instagram serve ads from the same domains as their content, so the desktop app can't block
   them without breaking the site. The Chrome extension handles YouTube ads separately.
-- **Your own DNS settings can bypass `/etc/hosts`.** Some browsers and features resolve names
-  themselves and may skip the hosts file:
-  - Firefox's *DNS over HTTPS* in "Max Protection" mode
-  - iCloud Private Relay (for Safari)
-  - VPN apps and system DNS profiles that send DNS elsewhere
+- **Your own DNS settings can bypass the hosts file.** Some browsers and features resolve names
+  themselves:
+  - "Secure DNS" / DNS over HTTPS in Chrome, Edge or Firefox (with a custom provider)
+  - iCloud Private Relay (Safari on Mac)
+  - VPN apps and DNS profiles that send DNS elsewhere
 
   If blocking seems not to work, check those settings.
-- **Menu bar icon not visible?** On a MacBook with a notch, or with a menu bar manager
-  (Bartender, Ice, Hidden Bar), the icon may be hidden in the overflow. On recent macOS,
-  also check **System Settings → Menu Bar** and make sure MyAdBlocker is allowed.
-- **Password prompts.** Every change to `/etc/hosts` needs an admin password. That's
+- **Mac: password prompts.** Every change to `/etc/hosts` needs your admin password. That's
   deliberate: the app never runs as root in the background.
-- **Security software.** Some antivirus or "Mac cleaner" tools watch `/etc/hosts` and may
-  warn about or undo changes. Allow MyAdBlocker or `/etc/hosts` in that tool. If a write is
-  blocked, the app shows a "Permission denied" message and the file stays unchanged.
-- **Chrome rule limits.** Chrome caps static rules at 30,000 per extension, so the extension
-  uses a subset of EasyList (domain-only rules), not all of it.
+- **Mac: menu bar icon not visible?** With a notch or a menu bar manager (Bartender, Ice, Hidden
+  Bar), it may be in the overflow. Also check **System Settings → Menu Bar**.
+- **Windows: UAC prompt at every manual launch.** The app runs as administrator. The start-up
+  task avoids the prompt at sign-in.
+- **Windows: not code-signed.** SmartScreen warns about the installer and Defender may block
+  hosts edits (see *Windows Defender* above). Code signing needs a paid certificate.
+- **Windows: command line output.** `MyAdBlocker.exe` is a windowed app, so `--status` etc. run
+  but print nothing in a console. Use `python main.py --status` from source to see output.
+- **Windows: big lists.** With all three lists (~290k domains), Windows' DNS Client service can
+  get slow with a very large hosts file. One or two lists is plenty.
+- **Not tested on real Windows yet** in this repo's history: the Windows code was written on a
+  Mac and checked with mocked tests; the first real check is the GitHub Actions run and your PC.
+- **Chrome rule limits.** Chrome caps static rules at 30,000 per extension, so the extension uses
+  a subset of EasyList (domain-only rules).
 - **Stats.** Blocked-request counts use `onRuleMatchedDebug`, which Chrome only provides to
-  unpacked (developer-mode) extensions, which is exactly how this one is installed.
+  unpacked (developer-mode) extensions, which is how this one is installed.
 
 ---
 
 ## Manual steps checklist
 
 1. **Chrome:** `chrome://extensions` → Developer mode → Load unpacked → `adblocker/chrome-extension`.
-2. **Build the app:** `cd adblocker/desktop-app && ./build.sh`, then drag
-   `dist/MyAdBlocker.app` to /Applications.
-3. **First launch:** right-click → **Open** → **Open** (the "unidentified developer" warning).
-4. **Turn protection on:** flip the switch and **enter your Mac password** when macOS asks.
-5. *(Optional)* **Settings → Start at login**, and allow the menu bar icon if macOS or your
-   menu bar manager hides it.
+2. **Mac app:** `cd adblocker/desktop-mac && ./build.sh`, drag `dist/MyAdBlocker.app` to
+   /Applications, right-click → **Open** the first time, flip the switch, enter your password.
+3. **Windows app:** get `MyAdBlocker-Setup.exe` (GitHub Actions artifact, or `build.bat` + Inno
+   Setup on a PC), run it (SmartScreen: **More info → Run anyway**), click **Yes** in the UAC
+   prompt, flip the switch. If Defender blocks it, allow it as described above.
+4. *(Optional)* **Settings → Start at login / Start with Windows.**

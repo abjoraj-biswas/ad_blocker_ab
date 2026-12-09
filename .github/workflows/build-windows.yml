@@ -1,0 +1,65 @@
+name: Build Windows app
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install requirements
+        working-directory: desktop-windows
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Run tests (shared + Windows)
+        working-directory: desktop-windows
+        run: |
+          python -m pytest -q ../desktop-shared/tests
+          python -m pytest -q tests
+
+      - name: Generate icons
+        working-directory: desktop-windows
+        run: python make_icons.py
+
+      - name: Build with PyInstaller
+        working-directory: desktop-windows
+        run: python -m PyInstaller --noconfirm --clean MyAdBlocker.spec
+
+      - name: Smoke test the built app
+        working-directory: desktop-windows
+        env:
+          # Work on a copy so the CI machine's hosts file is never touched.
+          MYADBLOCKER_HOSTS: ${{ runner.temp }}\hosts
+        run: |
+          Copy-Item "$env:SystemRoot\System32\drivers\etc\hosts" $env:MYADBLOCKER_HOSTS
+          $p = Start-Process dist\MyAdBlocker\MyAdBlocker.exe -ArgumentList "--status" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "MyAdBlocker.exe --status failed ($($p.ExitCode))" }
+
+      - name: Build installer (Inno Setup)
+        working-directory: desktop-windows
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            choco install innosetup -y --no-progress
+          }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc installer\MyAdBlocker.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyAdBlocker-Setup
+          path: desktop-windows/installer/Output/MyAdBlocker-Setup.exe
+          if-no-files-found: error

@@ -1,0 +1,7 @@
+# MyAdBlocker for Windows (shared code: ..\desktop-shared)
+customtkinter>=5.2.2      # modern Tk widgets
+pystray>=0.19.5           # system tray icon
+Pillow>=10.0              # icons
+certifi>=2024.2.2         # CA certificates for HTTPS downloads
+pyinstaller>=6.10         # packaging into dist\MyAdBlocker\MyAdBlocker.exe
+pytest>=8.0               # unit tests

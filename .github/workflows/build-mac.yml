@@ -1,0 +1,30 @@
+name: Build macOS app
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"   # the setup-python build includes Tk
+
+      - name: Build MyAdBlocker.app (tests run inside build.sh)
+        working-directory: desktop-mac
+        run: PYTHON=python ./build.sh
+
+      - name: Zip the app
+        working-directory: desktop-mac/dist
+        # ditto keeps the bundle's symlinks, permissions and signature intact
+        run: ditto -c -k --keepParent MyAdBlocker.app MyAdBlocker-mac.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyAdBlocker-mac
+          path: desktop-mac/dist/MyAdBlocker-mac.zip
+          if-no-files-found: error
