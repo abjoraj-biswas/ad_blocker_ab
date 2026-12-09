@@ -1,7 +1,7 @@
 # Snip
 
 **Snip: cut out ads and trackers.** A personal ad blocker: a Chrome extension plus a desktop
-app for **macOS** and **Windows**. Version 1.1.2 (extension) / 1.1.0 (desktop apps).
+app for **macOS** and **Windows**. Version 1.2.0 (extension) / 1.3.0 (desktop apps).
 
 | Part | What it blocks | How |
 |---|---|---|
@@ -52,7 +52,7 @@ adblocker/
                         dns_service.py    runs the DNS filter as a background service
                         native_host.py    receives the Chrome extension's counts
                         status_icon.py, single_instance.py, iconkit.py
-                        assets/           DM Sans fonts, mark.png, icon.png
+                        assets/           fonts, mark.png, icon.png
                         tests/            run on any OS
   desktop-mac/        main.py, platform_mac.py, menubar.py, make_icons.py,
                       build.sh, Snip.spec, requirements.txt, tests/
@@ -78,16 +78,17 @@ lookups on to the DNS server your network already uses, exactly as before.
 
 ## Design: one theme for both apps
 
-The extension and the desktop app share one look: the logo in `logo/`, the font DM Sans,
+The extension and the desktop app share one look: the logo in `logo/`, the fonts Unbounded (titles, big numbers) and Manrope (everything else),
 and one set of design tokens.
 
 | Folder / file | What it is |
 |---|---|
 | `logo/` | The logo ("The Cut"): app icon, mark, menu bar icon. See `logo/brand-sheet.png`. |
 | `design/tokens.json` | **The single source of truth**: colours (light and dark), font sizes, spacing, corner radius. |
+| `design/build-shapes-font.py` | Builds `desktop-shared/assets/fonts/SnipShapes.ttf` (the Mac app's icons) from `desktop-shared/render.py`. Run it again after changing an icon; needs `fonttools` and `Pillow`. |
 | `design/build-tokens.js` | Generates `chrome-extension/styles/tokens.css` and `desktop-shared/theme.py` from the tokens. |
 | `chrome-extension/styles/components.css` | Shared extension components: toggle, pill, stat card, buttons, inputs, list rows. |
-| `chrome-extension/fonts/`, `desktop-shared/assets/fonts/` | DM Sans, bundled locally (SIL Open Font License, see `OFL.txt`). No web fonts. |
+| `chrome-extension/fonts/`, `desktop-shared/assets/fonts/` | Unbounded and Manrope, bundled locally (SIL Open Font License, see the `*-OFL.txt` files). No web fonts. The extension has the variable fonts; `design/build-fonts.py` makes the desktop apps' files from them. |
 
 Colours: **Signal** `#EE4B2B` (brand, toggles, big numbers), **Ink** `#16130F` (text),
 **Paper** `#F5F0E8` (background). Buttons use a slightly deeper red, `#D63F21`, so white text
@@ -160,8 +161,9 @@ After you edit any extension file, press the **↻ reload** button on its card i
   the `CONFIG` block at the top of `content/youtube-main.js` (data) and `content/youtube.js`
   (page elements). Open a video with DevTools, look at `ytInitialPlayerResponse` for the new ad
   fields, update `CONFIG`, reload the extension and run the tests below.
-- **Options page**: allowlist (paused sites), your own block domains, import/export of
-  settings as JSON, and a reset for the stats.
+- **Options page**: allowlist (paused sites) and your own block domains, with the date each was
+  added; stats (all time, today, the last page, YouTube ads, and a chart of the last 7 days, 30 days or 12 months) with a reset; import/export of
+  settings as JSON (an import replaces the current lists); and the power button.
 - **Desktop statistics** (`desktop-bridge.js`): if the desktop app is installed, the extension
   sends it the number of blocked requests per domain, once a minute, through Chrome's
   *native messaging* (a direct pipe to a program on this computer, no network). They appear on
@@ -188,6 +190,14 @@ node scripts/validate.js                # check manifest + rules before loading
 `build-rules.js` keeps only plain `||domain^` rules (no paths or wildcards) and caps the total at
 29,000, under Chrome's 30,000 static-rule limit. The curated list lives in
 `scripts/curated-domains.js`. After rebuilding, reload the extension.
+
+### Test the options page (needs Playwright's Chromium, see below)
+
+```bash
+cd adblocker/chrome-extension
+node scripts/test-stats.mjs                          # dates, history, number formatting
+npx -y -p playwright node scripts/test-options.mjs   # screenshots + behaviour, no network
+```
 
 ### Test the YouTube blocking (needs Playwright's Chromium)
 
@@ -230,8 +240,9 @@ The app adds this block to the end of the hosts file and never changes any line 
   - Dashboard, Blocklists (StevenBlack, AdGuard DNS, OISD small), Custom block list and
     allowlist (the allowlist wins), Settings (start at login, auto-update every 7 days,
     restore original, appearance).
-  - A menu bar (Mac) / system tray (Windows) icon with Enable, Disable, Open and Quit; it's in
-    colour when on and grey when off. Closing the window keeps the app running there.
+  - A menu bar (Mac) / system tray (Windows) icon with Enable, Disable, Open quick panel, Open
+    and Quit; it's in colour when on and grey when off. Closing the window keeps the app
+    running there. On Windows, a left-click on the icon opens the quick panel.
   - Only one copy runs. Opening it again brings the existing window to the front.
 - Command line (both platforms): `--status`, `--enable`, `--disable`, `--update`, `--restore`,
   `--restore-dns` (emergency: switch the DNS filter off) and `--background` (start hidden;
@@ -424,7 +435,7 @@ sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
 - **Start with Windows:** a Task Scheduler task called **Snip** that runs at sign-in
   "with highest privileges", so there's no UAC prompt at every boot. Turning the setting off
   deletes the task.
-- **Look:** DM Sans is loaded privately for the app (falls back to Segoe UI); the window follows
+- **Look:** Unbounded and Manrope are loaded privately for the app (falls back to Segoe UI); the window follows
   the Windows light/dark setting, including a dark title bar; it's sharp on high-DPI screens.
 
 ### Where things are stored (Windows)

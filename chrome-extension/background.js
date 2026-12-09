@@ -7,7 +7,8 @@
  *  - Per-site pause: dynamic `allowAllRequests` rules (the allowlist).
  *  - Custom block domains: dynamic `block` rules.
  *  - Badge: Chrome's built-in blocked-count badge (setExtensionActionOptions).
- *  - Stats: per-tab blocked counts + an all-time total saved in storage.
+ *  - Stats: per-tab blocked counts, plus all-time totals and a daily history
+ *    (lib/stats.js) saved in storage.
  *  - Message API for the popup, options page and content scripts.
  *
  *  - Desktop bridge: blocked counts go to the Snip desktop app on this
@@ -16,6 +17,7 @@
  * No network requests are made from here, ever.
  */
 import { countBlocked, sendQueue, startBridge } from './desktop-bridge.js';
+import { addToHistory, addDays, cleanHistory, KEEP_DAYS, localDay, planMigration, toCount } from './lib/stats.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -41,8 +43,15 @@ const DEFAULT_SETTINGS = {
   enabled: true,
   allowlist: [], // domains where blocking is paused
   customBlock: [], // extra domains to block
-  totalBlocked: 0 // all-time counter
+  // When each domain was added: { "example.com": "2026-12-09T10:00:00.000Z" }.
+  // Kept apart from the lists, which the content scripts and older exports use
+  // as plain strings. Domains added before v1.1.3 have no date.
+  allowlistDates: {},
+  customBlockDates: {},
+  totalBlocked: 0, // all-time counter
+  youtubeBlocked: 0 // all-time YouTube ads (also part of totalBlocked)
 };
+const DATES_KEY = { allowlist: 'allowlistDates', customBlock: 'customBlockDates' };
 
 const DOMAIN_RE = /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63})+$/;
 
@@ -83,7 +92,12 @@ function isHostAllowlisted(host, allowlist) {
 
 async function getSettings() {
   const stored = await chrome.storage.local.get(DEFAULT_SETTINGS);
-  return { ...DEFAULT_SETTINGS, ...stored };
+  return {
+    ...DEFAULT_SETTINGS,
+    ...stored,
+    totalBlocked: toCount(stored.totalBlocked),
+    youtubeBlocked: toCount(stored.youtubeBlocked)
+  };
 }
 
 function uniqueSorted(list) {
@@ -155,12 +169,18 @@ async function updateBadgeMode(enabled) {
 // Statistics
 // ---------------------------------------------------------------------------
 // Per-tab counts live in chrome.storage.session (survives service-worker
-// restarts, cleared when the browser closes). The all-time total lives in
-// chrome.storage.local and is written with a short debounce.
+// restarts, cleared when the browser closes). The totals live in
+// chrome.storage.local and are written with a short debounce.
 
-let pendingTotal = 0;
+const pendingDays = new Map(); // local date -> { total, youtube } not yet flushed
 let flushTimer = null;
 const pendingTab = new Map(); // tabId -> count not yet flushed
+
+function addPending(total, youtube = 0) {
+  const day = localDay();
+  const d = pendingDays.get(day) || { total: 0, youtube: 0 };
+  pendingDays.set(day, { total: d.total + total, youtube: d.youtube + youtube });
+}
 
 function isBlockingRule(rule) {
   // Static ruleset = all block rules. Dynamic: only custom block rules count.
@@ -168,22 +188,50 @@ function isBlockingRule(rule) {
   return rule.ruleId >= CUSTOM_RULE_BASE;
 }
 
-async function flushStats() {
+// Storage updates are read-then-write, so they run one after the other.
+let statsQueue = Promise.resolve();
+function queueStats(job) {
+  const run = statsQueue.then(job);
+  statsQueue = run.catch(() => {});
+  return run;
+}
+
+function flushStats() {
+  clearTimeout(flushTimer);
   flushTimer = null;
-  const add = pendingTotal;
-  pendingTotal = 0;
+  return queueStats(writeStats);
+}
+
+async function writeStats() {
+  const days = Object.fromEntries(pendingDays);
+  pendingDays.clear();
   const tabAdds = new Map(pendingTab);
   pendingTab.clear();
 
-  if (add > 0) {
-    const { totalBlocked } = await chrome.storage.local.get({ totalBlocked: 0 });
-    await chrome.storage.local.set({ totalBlocked: totalBlocked + add });
+  const added = Object.values(days);
+  if (added.length) {
+    const { totalBlocked, youtubeBlocked, history } =
+      await chrome.storage.local.get(['totalBlocked', 'youtubeBlocked', 'history']);
+    await chrome.storage.local.set({
+      totalBlocked: added.reduce((sum, d) => sum + d.total, toCount(totalBlocked)),
+      youtubeBlocked: added.reduce((sum, d) => sum + d.youtube, toCount(youtubeBlocked)),
+      history: addToHistory(history, days, localDay())
+    });
   }
   if (tabAdds.size) {
     const { tabCounts = {} } = await chrome.storage.session.get('tabCounts');
     for (const [tabId, n] of tabAdds) tabCounts[tabId] = (tabCounts[tabId] || 0) + n;
     await chrome.storage.session.set({ tabCounts });
   }
+}
+
+/** Repair or fill in counters, history and first-use date (older installs). */
+function migrateStats() {
+  return queueStats(async () => {
+    const { set, remove } = planMigration(await chrome.storage.local.get(null));
+    if (Object.keys(set).length) await chrome.storage.local.set(set);
+    if (remove.length) await chrome.storage.local.remove(remove);
+  });
 }
 
 function scheduleFlush() {
@@ -196,7 +244,7 @@ function scheduleFlush() {
 if (chrome.declarativeNetRequest.onRuleMatchedDebug) {
   chrome.declarativeNetRequest.onRuleMatchedDebug.addListener((info) => {
     if (!isBlockingRule(info.rule)) return;
-    pendingTotal++;
+    addPending(1);
     countBlocked(info.request.url);
     const tabId = info.request.tabId;
     if (tabId >= 0) pendingTab.set(tabId, (pendingTab.get(tabId) || 0) + 1);
@@ -216,6 +264,14 @@ async function getTabCount(tabId) {
   } catch {
     return 0;
   }
+}
+
+/** The website tab used last: { host, count }, or null if there is none. */
+async function getLastPage() {
+  const tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] });
+  // lastAccessed needs Chrome 121; without it we can't tell which tab it was.
+  const [last] = tabs.filter((t) => t.lastAccessed).sort((a, b) => b.lastAccessed - a.lastAccessed);
+  return last ? { host: hostFromUrl(last.url), count: toCount(await getTabCount(last.id)) } : null;
 }
 
 async function resetTabCount(tabId) {
@@ -242,15 +298,21 @@ async function updateList(key, domain, add) {
   if (!d) throw new Error(`"${domain}" is not a valid domain`);
   const settings = await getSettings();
   const list = new Set(settings[key]);
-  if (add) list.add(d);
-  else list.delete(d);
-  await chrome.storage.local.set({ [key]: uniqueSorted([...list]) });
+  const dates = { ...settings[DATES_KEY[key]] };
+  if (add) {
+    if (!list.has(d)) dates[d] = new Date().toISOString();
+    list.add(d);
+  } else {
+    list.delete(d);
+    delete dates[d];
+  }
+  await chrome.storage.local.set({ [key]: uniqueSorted([...list]), [DATES_KEY[key]]: dates });
   await syncRules();
   return d;
 }
 
 async function exportSettings() {
-  const { enabled, allowlist, customBlock, totalBlocked } = await getSettings();
+  const { enabled, allowlist, customBlock, allowlistDates, customBlockDates, totalBlocked } = await getSettings();
   return {
     app: 'Snip',
     version: 1,
@@ -258,6 +320,8 @@ async function exportSettings() {
     enabled,
     allowlist,
     customBlock,
+    allowlistDates,
+    customBlockDates,
     totalBlocked
   };
 }
@@ -273,6 +337,18 @@ async function importSettings(data) {
     allowlist: clean(data.allowlist),
     customBlock: clean(data.customBlock)
   };
+  // Dates: from the file, else the one we already have, else none (files
+  // exported before v1.1.3 have no dates).
+  const current = await getSettings();
+  for (const [key, datesKey] of Object.entries(DATES_KEY)) {
+    next[datesKey] = {};
+    for (const d of next[key]) {
+      const inFile = data[datesKey]?.[d];
+      const valid = typeof inFile === 'string' && !Number.isNaN(Date.parse(inFile));
+      const date = valid ? new Date(inFile).toISOString() : current[datesKey][d];
+      if (date) next[datesKey][d] = date;
+    }
+  }
   if (Number.isFinite(data.totalBlocked) && data.totalBlocked >= 0) {
     next.totalBlocked = Math.floor(data.totalBlocked);
   }
@@ -307,7 +383,7 @@ const handlers = {
     if (!Number.isInteger(n) || n < 1 || n > 1000) throw new Error('bad count');
     const { enabled } = await getSettings();
     if (!enabled) return { counted: 0 };
-    pendingTotal += n;
+    addPending(n, n);
     for (let i = 0; i < n; i++) countBlocked(YOUTUBE_ADS_LABEL);
     const tabId = sender.tab?.id;
     if (tabId >= 0) {
@@ -341,16 +417,40 @@ const handlers = {
     if (paused) {
       await updateList('allowlist', host, true);
     } else {
-      const { allowlist } = await getSettings();
+      const { allowlist, allowlistDates } = await getSettings();
       const remaining = allowlist.filter((d) => !(host === d || host.endsWith('.' + d)));
-      await chrome.storage.local.set({ allowlist: remaining });
+      const dates = Object.fromEntries(Object.entries(allowlistDates).filter(([d]) => remaining.includes(d)));
+      await chrome.storage.local.set({ allowlist: remaining, allowlistDates: dates });
       await syncRules();
     }
     return { paused };
   },
 
+  /** Options page: settings, dates and counters. */
   async getSettings() {
-    return getSettings();
+    await migrateStats();
+    await flushStats();
+    const { history, firstUse } = await chrome.storage.local.get(['history', 'firstUse']);
+    const page = await getLastPage();
+    return {
+      ...await getSettings(),
+      blockedToday: toCount(history?.[localDay()]?.total),
+      pageBlocked: page ? page.count : null,
+      pageHost: page ? page.host : null,
+      firstUse
+    };
+  },
+
+  /** Options page chart: the last `days` days that have counts (lib/stats.js). */
+  async getHistory({ days }) {
+    await flushStats();
+    const today = localDay();
+    const oldest = addDays(today, 1 - Math.min(KEEP_DAYS, toCount(days) || KEEP_DAYS));
+    const { history } = await chrome.storage.local.get('history');
+    return {
+      today,
+      history: Object.fromEntries(Object.entries(cleanHistory(history)).filter(([day]) => day >= oldest))
+    };
   },
   async addAllow({ domain }) {
     return updateList('allowlist', domain, true);
@@ -371,11 +471,13 @@ const handlers = {
     return importSettings(data);
   },
   async resetStats() {
-    pendingTotal = 0;
-    pendingTab.clear();
-    await chrome.storage.local.set({ totalBlocked: 0 });
-    await chrome.storage.session.set({ tabCounts: {} });
-    return { totalBlocked: 0 };
+    return queueStats(async () => {
+      pendingDays.clear();
+      pendingTab.clear();
+      await chrome.storage.local.set({ totalBlocked: 0, youtubeBlocked: 0, history: {} });
+      await chrome.storage.session.set({ tabCounts: {} });
+      return { totalBlocked: 0 };
+    });
   }
 };
 
@@ -394,14 +496,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 chrome.runtime.onInstalled.addListener(async () => {
   // Fill in any missing defaults without overwriting existing settings.
-  const current = await chrome.storage.local.get(null);
-  const missing = {};
-  for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) if (!(k in current)) missing[k] = v;
-  if (Object.keys(missing).length) await chrome.storage.local.set(missing);
+  await queueStats(async () => {
+    const current = await chrome.storage.local.get(null);
+    const missing = {};
+    for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) if (!(k in current)) missing[k] = v;
+    if (Object.keys(missing).length) await chrome.storage.local.set(missing);
+  });
   await syncRules();
 });
 
 chrome.runtime.onStartup.addListener(() => syncRules());
 
+migrateStats();
 startBridge();
 sendQueue();

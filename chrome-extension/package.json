@@ -7,6 +7,8 @@
     "rules": "node scripts/build-rules.js",
     "rules:offline": "node scripts/build-rules.js --offline",
     "icons": "node scripts/generate-icons.js",
-    "validate": "node scripts/validate.js"
+    "validate": "node scripts/validate.js",
+    "test:stats": "node scripts/test-stats.mjs",
+    "test:options": "node scripts/test-options.mjs"
   }
 }

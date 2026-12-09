@@ -152,6 +152,7 @@ class Controller:
         selected = [sid for sid, on in self.settings["sources"].items() if on]
         result = blocklists.update(selected, progress)
         blocklists.save_cache(result.domains)
+        self.settings["source_counts"].update(result.per_source)
         self.settings["last_update"] = datetime.now().isoformat(timespec="seconds")
         self.save_settings()
         if self.stats:

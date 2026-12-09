@@ -3,7 +3,7 @@ tray.py: the Windows system tray icon.
 
 pystray's Windows backend runs its own message loop, so the icon runs in a
 background thread. Left-clicking the icon triggers the menu's default item,
-"Open Snip". The menu itself lives in desktop-shared/status_icon.py.
+"Open quick panel". The menu itself lives in desktop-shared/status_icon.py.
 Callbacks arrive on the tray thread; the app only queues work for Tk.
 """
 from __future__ import annotations
@@ -14,6 +14,8 @@ from status_icon import StatusIcon
 
 
 class Tray(StatusIcon):
+    DEFAULT = "panel"
+
     def start(self) -> None:
         def setup(icon):
             icon.visible = True

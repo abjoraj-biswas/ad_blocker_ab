@@ -25,11 +25,14 @@ WARNING = ("#8A5A12", "#E8B45A")
 WARNING_SOFT = ("#FBF0DC", "#33281A")
 
 # Typography
-FONT_FAMILY = "DM Sans"
-FONT_FILES = ["DMSans-Regular.ttf","DMSans-Medium.ttf","DMSans-Bold.ttf"]
-FONT_SIZE = {"display": 32, "title": 20, "body": 14, "label": 12, "small": 12}
-FONT_BOLD = {"display": True, "title": True, "body": False, "label": False, "small": False}
-LABEL_TRACKING = 1.5
+FONT_DISPLAY = "Unbounded"
+FONT_BODY = "Manrope"
+FONT_FILES = {  # weight -> file
+    "display": {500: "Unbounded-Medium.ttf", 600: "Unbounded-SemiBold.ttf", 700: "Unbounded-Bold.ttf"},
+    "body": {400: "Manrope-Regular.ttf", 500: "Manrope-Medium.ttf", 600: "Manrope-SemiBold.ttf", 700: "Manrope-Bold.ttf"},
+}
+FONT_SIZE = {"title": 18, "body": 14, "small": 12}
+FONT_WEIGHT = {"display": 600, "hero": 700, "body": 400, "control": 500, "label": 600, "strong": 700}
 
 # Spacing, radius, sizes (px)
 SPACE = {1: 4, 2: 8, 3: 12, 4: 16, 5: 24, 6: 32}
@@ -37,3 +40,46 @@ RADIUS = {"sm": 8, "md": 12, "pill": 999}
 CONTROL_HEIGHT = 36
 TOGGLE_WIDTH = 44
 TOGGLE_HEIGHT = 24
+
+# Desktop app only
+APP = {
+    "window_width": 920,
+    "window_height": 640,
+    "window_min_width": 780,
+    "window_min_height": 560,
+    "sidebar": 220,
+    "nav_height": 40,
+    "page_pad_x": 40,
+    "page_pad_top": 34,
+    "page_pad_bottom": 24,
+    "button_height": 44,
+    "button_min_width": 180,
+    "button_pad": 22,
+    "toggle_width": 48,
+    "toggle_height": 28,
+    "toggle_knob": 20,
+    "radius_card": 20,
+    "radius_stats": 24,
+    "radius_input": 14,
+    "radius_panel": 16,
+    "font_status": 26,
+    "font_page": 22,
+    "font_stat": 28,
+    "font_total": 44,
+    "font_brand": 16,
+    "font_pill": 13,
+    "font_stat_label": 11,
+    "power": 230,
+    "power_inner": 200,
+    "power_disc": 168,
+    "power_mark": 64,
+    "panel_width": 320,
+    "panel_power": 160,
+    "panel_power_inner": 140,
+    "panel_disc": 120,
+    "panel_mark": 48,
+    "font_panel_status": 20,
+    "font_panel_stat": 26,
+    "breathe_ms": 3200,
+    "frame_ms": 50,
+}

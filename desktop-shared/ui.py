@@ -2,7 +2,9 @@
 ui.py: the Snip window (CustomTkinter).
 
 Looks: colours, sizes and spacing come from theme.py, which is generated from
-design/tokens.json (shared with the Chrome extension). Font: DM Sans (fonts.py).
+design/tokens.json (shared with the Chrome extension). Fonts: see fonts.py.
+Round shapes are drawn smoothly by widgets.py + render.py. The layout follows
+design/mockups/app-mockup.html.
 
 Pages: Dashboard · Statistics · Blocklists · Custom · Settings
 
@@ -24,10 +26,8 @@ from tkinter import filedialog, messagebox
 from typing import Any, Callable
 
 import customtkinter as ctk
-from PIL import Image
 
 import blocklists
-import dns_filter
 import fonts
 import stats as stats_mod
 import stats_ui
@@ -35,31 +35,15 @@ import theme as T
 import hosts_manager
 import migration
 import platform_base
+import widgets as W
 from controller import Controller
+from quick_panel import QuickPanel
+from widgets import Card, PillButton, WrapLabel, display_font, font
 
 log = logging.getLogger(__name__)
 
-# --- Colours: (light, dark) pairs from theme.py ------------------------------
-BG = T.BG
-SURFACE = T.SURFACE
-SURFACE_2 = T.SURFACE_HOVER
-BORDER = T.LINE
-TEXT = T.INK
-MUTED = T.INK_MUTED
-ACCENT = T.SIGNAL_STRONG        # buttons, checkboxes (white text passes WCAG AA)
-ACCENT_HOVER = T.SIGNAL_HOVER
-OK = T.SUCCESS
-
+A = T.APP
 APPEARANCE = {"system": "System", "light": "Light", "dark": "Dark"}
-
-
-def font(size: int = T.FONT_SIZE["body"], weight: str = "normal") -> ctk.CTkFont:
-    """DM Sans (or the fallback) at the given size."""
-    return ctk.CTkFont(family=fonts.FAMILY, size=size, weight=weight)
-
-
-def label_font() -> ctk.CTkFont:
-    return font(T.FONT_SIZE["label"], "bold")
 
 
 AUTO_UPDATE_CHECK_MS = 6 * 60 * 60 * 1000  # re-check every 6 hours
@@ -136,102 +120,23 @@ def relative_time(iso: str | None) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Small reusable widgets
+# Small building blocks
 # ---------------------------------------------------------------------------
 
-class Card(ctk.CTkFrame):
-    def __init__(self, master, **kw):
-        kw.setdefault("fg_color", SURFACE)
-        super().__init__(master, corner_radius=T.RADIUS["md"], border_width=1,
-                         border_color=BORDER, **kw)
-
-
-def section_label(master, text: str) -> ctk.CTkLabel:
-    """Small uppercase label (the 'Label' text style)."""
-    spaced = " ".join(text.upper())  # Tk has no letter-spacing; thin spacing reads close enough
-    return ctk.CTkLabel(master, text=spaced.replace("   ", "  "), font=label_font(),
-                        text_color=MUTED, anchor="w")
-
-
-class StatCard(Card):
-    """Label on top, big number in Signal, caption below."""
-
-    def __init__(self, master, label: str, caption: str = ""):
-        super().__init__(master)
-        section_label(self, label).pack(fill="x", padx=T.SPACE[4], pady=(T.SPACE[3], 0))
-        self.value = ctk.CTkLabel(self, text="–", font=font(T.FONT_SIZE["display"], "bold"),
-                                  text_color=T.SIGNAL, anchor="w")
-        self.value.pack(fill="x", padx=T.SPACE[4])
-        self.caption = ctk.CTkLabel(self, text=caption, font=font(T.FONT_SIZE["small"]),
-                                    text_color=MUTED, anchor="w")
-        self.caption.pack(fill="x", padx=T.SPACE[4], pady=(0, T.SPACE[4]))
-
-
-class StatusPill(ctk.CTkLabel):
-    """'Protected' (Signal soft) or 'Off' (neutral)."""
-
-    def __init__(self, master):
-        super().__init__(master, text="", height=26, corner_radius=T.RADIUS["pill"],
-                         font=font(T.FONT_SIZE["small"], "bold"))
-
-    def set(self, on: bool, text: str):
-        self.configure(text=f"●  {text}", fg_color=T.SIGNAL_SOFT if on else SURFACE_2,
-                       text_color=T.SIGNAL_INK if on else MUTED)
-
-
-def heading(master, text: str, sub: str | None = None):
-    ctk.CTkLabel(master, text=text, font=font(T.FONT_SIZE["title"] + 4, "bold"),
-                 text_color=TEXT, anchor="w").pack(fill="x", pady=(0, 2))
-    if sub:
-        ctk.CTkLabel(master, text=sub, font=font(T.FONT_SIZE["body"]), text_color=MUTED,
-                     anchor="w", justify="left", wraplength=560).pack(fill="x", pady=(0, T.SPACE[5]))
+def heading(master, text: str, sub: str):
+    """Page title plus one line of description."""
+    ctk.CTkLabel(master, text=text, font=display_font(A["font_page"]), text_color=T.INK, anchor="w",
+                 height=31).pack(fill="x")
+    WrapLabel(master, sub, T.FONT_SIZE["body"]).pack(fill="x", pady=(4, 20))
 
 
 def primary_button(master, text, command, **kw):
-    return ctk.CTkButton(master, text=text, command=command, fg_color=ACCENT,
-                         hover_color=ACCENT_HOVER, text_color=T.ON_SIGNAL,
-                         corner_radius=T.RADIUS["sm"], height=T.CONTROL_HEIGHT,
-                         font=font(T.FONT_SIZE["body"], "bold"), **kw)
+    return PillButton(master, text, command, kind="primary", **kw)
 
 
-def secondary_button(master, text, command, **kw):
-    return ctk.CTkButton(master, text=text, command=command, fg_color=SURFACE,
-                         hover_color=SURFACE_2, border_width=1, border_color=BORDER,
-                         corner_radius=T.RADIUS["sm"], height=T.CONTROL_HEIGHT, text_color=TEXT,
-                         font=font(T.FONT_SIZE["body"]), **kw)
-
-
-class Toggle(ctk.CTkSwitch):
-    """Pill toggle: Signal when on, neutral when off, with the white knob inset
-    inside the track (like the extension's toggle), so it stays visible on
-    white cards. CustomTkinter draws the knob full-height; we shrink it after
-    each redraw."""
-
-    KNOB_SCALE = 0.74
-
-    def _draw(self, no_color_updates=False):
-        super()._draw(no_color_updates=False)
-        # The whole track takes one colour: Signal when on, neutral when off.
-        track = self._apply_appearance_mode(T.SIGNAL if self._check_state else T.LINE_STRONG)
-        for tag in ("inner_parts", "progress_parts"):
-            self._canvas.itemconfig(tag, fill=track, outline=track)
-        box = self._canvas.bbox("slider_parts")
-        if box:
-            x0, y0, x1, y1 = box
-            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-            self._canvas.scale("slider_parts", cx, cy, self.KNOB_SCALE, self.KNOB_SCALE)
-            # keep the knob's outer edge the same distance from the track end
-            shift = (x1 - x0) * (1 - self.KNOB_SCALE) / 2
-            self._canvas.move("slider_parts", -shift if self._check_state else shift, 0)
-
-
-def toggle(master, command, big: bool = False) -> ctk.CTkSwitch:
-    w, h = (T.TOGGLE_WIDTH, T.TOGGLE_HEIGHT)
-    if big:
-        w, h = int(w * 1.6), int(h * 1.6)
-    return Toggle(master, text="", command=command, switch_width=w, switch_height=h,
-                  border_width=0, progress_color=T.SIGNAL, fg_color=T.LINE_STRONG,
-                  button_color="#FFFFFF", button_hover_color="#FFFFFF")
+def small_button(master, text, command):
+    """The outline button at the right of a settings row."""
+    return PillButton(master, text, command, width=104, height=36, size=13)
 
 
 # ---------------------------------------------------------------------------
@@ -240,27 +145,32 @@ def toggle(master, command, big: bool = False) -> ctk.CTkSwitch:
 
 class App(ctk.CTk):
     PAGES = ("Dashboard", "Statistics", "Blocklists", "Custom", "Settings")
-    SCROLLING = ("Statistics", "Settings")
+    ICONS = ("dashboard", "statistics", "blocklists", "custom", "settings")
+    SCROLLING = ("Dashboard", "Statistics", "Settings")
     STATS_REFRESH_MS = 5000
 
     def __init__(self, controller: Controller, start_hidden: bool = False):
         ctk.set_appearance_mode(APPEARANCE.get(controller.settings.get("theme", "system"), "System"))
         fonts.load()  # must happen before the Tk root exists
-        super().__init__(fg_color=BG)
+        super().__init__(fg_color=T.BG)
         fonts.verify(self)
+        W.reset_cache()
         self.P = platform_base.current()
         self.ctrl = controller
         self._queue: queue.Queue = queue.Queue()
         self._busy = False
         self._busy_widgets: list = []
+        self._protected = False
+        self._say_job = None
         self.menubar = None
+        self.panel: QuickPanel | None = None
         self.current_page = "Dashboard"
         self.milestone_text = ""
         self.recorder = None
 
         self.title("Snip")
-        self.geometry("860x580")
-        self.minsize(760, 520)
+        self.geometry(f"{A['window_width']}x{A['window_height']}")
+        self.minsize(A["window_min_width"], A["window_min_height"])
         self._set_window_icon()
 
         self._build_layout()
@@ -298,7 +208,7 @@ class App(ctk.CTk):
             log.exception("Couldn't register the Chrome statistics bridge")
         db = self.ctrl.stats
         if db is None:
-            self.status_label.configure(text=f"Statistics unavailable: {self.ctrl.stats_error}")
+            self._say(f"Statistics unavailable: {self.ctrl.stats_error}")
             return
         # With the DNS filter, its service counts protected time instead.
         self.recorder = stats_mod.Recorder(
@@ -314,6 +224,7 @@ class App(ctk.CTk):
     def _stats_tick(self):
         if self.current_page == "Statistics" and self.state() != "withdrawn":
             self.stats_page.refresh()
+        self._update_counts()
         self._update_milestone()
         self.after(self.STATS_REFRESH_MS, self._stats_tick)
 
@@ -327,7 +238,22 @@ class App(ctk.CTk):
             since = stats_ui.format_since(db.lifetime()["first_use"])
             self.milestone_text = f"Milestone: {m:,} ads and trackers blocked {since}."
             db.mark_milestones_shown()
+        self._show_milestone()
+
+    def _show_milestone(self):
         self.milestone.configure(text=self.milestone_text)
+        if self.milestone_text:
+            self.milestone.pack(fill="x", pady=(16, 0))
+        else:
+            self.milestone.pack_forget()
+
+    def _update_counts(self):
+        """'Blocked today' on the Dashboard and the numbers in the quick panel."""
+        db = self.ctrl.stats
+        color = T.SIGNAL if self._protected else T.INK
+        self.stats_card.set(0, f"{db.blocked_today():,}" if db else "–", color)
+        if self.panel:
+            self.panel.refresh()
 
     # ----------------------------------------------------------------- setup
     def _set_window_icon(self):
@@ -345,6 +271,7 @@ class App(ctk.CTk):
                 on_enable=lambda: self._call_soon(self.set_protection, True),
                 on_disable=lambda: self._call_soon(self.set_protection, False),
                 on_open=lambda: self._call_soon(self.show_window),
+                on_panel=lambda: self._call_soon(self.toggle_panel),
                 on_quit=lambda: self._call_soon(self.quit_app),
             )
         except Exception:  # noqa: BLE001 (app still works without it)
@@ -356,163 +283,175 @@ class App(ctk.CTk):
         self.grid_rowconfigure(0, weight=1)
 
         # Sidebar ------------------------------------------------------------
-        side = ctk.CTkFrame(self, fg_color=SURFACE, corner_radius=0, width=220)
+        side = ctk.CTkFrame(self, fg_color=T.SURFACE, corner_radius=0, width=A["sidebar"])
         side.grid(row=0, column=0, sticky="nsw")
-        side.grid_propagate(False)
-        # 1px divider between sidebar and content
-        ctk.CTkFrame(self, fg_color=BORDER, corner_radius=0, width=1).grid(row=0, column=0, sticky="nse")
+        side.pack_propagate(False)
+        W.Divider(side).place(relx=1.0, rely=0, relheight=1.0, anchor="ne")
         brand = ctk.CTkFrame(side, fg_color="transparent")
-        brand.pack(fill="x", padx=20, pady=(T.SPACE[5], T.SPACE[5]))
-        self._logo = ctk.CTkImage(Image.open(self.P.resource_path("assets/mark.png")), size=(26, 26))
-        ctk.CTkLabel(brand, image=self._logo, text="").pack(side="left")
-        ctk.CTkLabel(brand, text="Snip", font=font(16, "bold"),
-                     text_color=TEXT).pack(side="left", padx=T.SPACE[2])
+        brand.pack(fill="x", padx=24, pady=(26, 22))
+        W.MarkImage(brand, 26).pack(side="left")
+        ctk.CTkLabel(brand, text="Snip", font=display_font(A["font_brand"]), text_color=T.INK,
+                     height=26).pack(side="left", padx=(10, 0))
 
         self._nav = {}
-        for name in self.PAGES:
-            b = ctk.CTkButton(side, text=name, anchor="w", height=T.CONTROL_HEIGHT,
-                              corner_radius=T.RADIUS["sm"], fg_color="transparent",
-                              hover_color=SURFACE_2, text_color=MUTED,
-                              font=font(T.FONT_SIZE["body"], "bold"),
-                              command=lambda n=name: self.show_page(n))
-            b.pack(fill="x", padx=12, pady=2)
+        for name, icon in zip(self.PAGES, self.ICONS):
+            b = W.NavItem(side, name, icon, command=lambda n=name: self.show_page(n))
+            b.pack(padx=(14, 15), pady=(0, 4))
             self._nav[name] = b
 
-        ctk.CTkLabel(side, text=f"Version {platform_base.APP_VERSION.rsplit('.', 1)[0]}", font=font(T.FONT_SIZE["small"]),
-                     text_color=MUTED).pack(side="bottom", pady=16)
+        ctk.CTkLabel(side, text=f"Version {platform_base.APP_VERSION.rsplit('.', 1)[0]}",
+                     font=font(T.FONT_SIZE["small"]), text_color=T.INK_MUTED, height=16).pack(side="bottom", pady=(8, 21))
+        self.side_pill = W.Pill(side, height=24, pad=12, size=12, weight="medium", gap=6)
+        self.side_pill.pack(side="bottom")
 
         # Content area + status bar -------------------------------------------
-        right = ctk.CTkFrame(self, fg_color="transparent")
+        right = self._right = ctk.CTkFrame(self, fg_color=T.BG, corner_radius=0)
         right.grid(row=0, column=1, sticky="nsew")
         right.grid_rowconfigure(0, weight=1)
         right.grid_columnconfigure(0, weight=1)
 
         self._pages = {}
         self._scrollers = {}
+        pad = A["page_pad_x"]
         for name, builder in zip(self.PAGES, (self._build_dashboard, self._build_statistics,
                                               self._build_sources, self._build_custom,
                                               self._build_settings)):
-            # Every page gets an identical full-size holder, so a raised page
-            # always covers the others completely.
-            holder = ctk.CTkFrame(right, fg_color=BG, corner_radius=0)
-            holder.grid(row=0, column=0, sticky="nsew")
+            holder = ctk.CTkFrame(right, fg_color=T.BG, corner_radius=0)
             if name in self.SCROLLING:
-                frame = ctk.CTkScrollableFrame(holder, fg_color="transparent",
-                                               scrollbar_button_color=T.LINE,
-                                               scrollbar_button_hover_color=T.LINE_STRONG)
-                frame.pack(fill="both", expand=True, padx=(T.SPACE[5], T.SPACE[2]),
-                           pady=(T.SPACE[5], T.SPACE[2]))
-                self._scrollers[name] = frame
+                scroller = W.ScrollPage(holder, pad, pad)
+                scroller.pack(fill="both", expand=True)
+                self._scrollers[name] = scroller
+                frame = ctk.CTkFrame(scroller, fg_color="transparent")
+                frame.pack(fill="x", pady=(A["page_pad_top"], 0 if name == "Dashboard" else A["page_pad_bottom"]))
             else:
                 frame = ctk.CTkFrame(holder, fg_color="transparent")
-                frame.pack(fill="both", expand=True, padx=T.SPACE[6], pady=(T.SPACE[6], T.SPACE[2]))
+                frame.pack(fill="both", expand=True, padx=pad, pady=(A["page_pad_top"], A["page_pad_bottom"]))
             builder(frame)
             self._pages[name] = holder
+        self._scrollers["Dashboard"].on_scroll = self.power.follow
 
-        bar = ctk.CTkFrame(right, fg_color="transparent", height=36)
-        bar.grid(row=1, column=0, sticky="ew", padx=T.SPACE[6], pady=(0, T.SPACE[4]))
-        self.progress = ctk.CTkProgressBar(bar, progress_color=T.SIGNAL, fg_color=BORDER, height=6)
-        self.progress.set(0)
-        self.status_label = ctk.CTkLabel(bar, text="", font=font(12), text_color=MUTED,
-                                         anchor="w")
+        # Progress and messages. Takes no space while there is nothing to say.
+        self._bar = ctk.CTkFrame(right, fg_color="transparent")
+        self.progress = W.ProgressBar(self._bar)
+        self.status_label = WrapLabel(self._bar)
         self.status_label.pack(fill="x")
+
+    MESSAGE_MS = 8000
+
+    def _say(self, text: str, brief: bool = False):
+        """The message line at the bottom of every page. `brief` ones go away."""
+        if self._say_job:
+            self.after_cancel(self._say_job)
+            self._say_job = None
+        if brief:
+            self._say_job = self.after(self.MESSAGE_MS, self._say, "")
+        self.status_label.configure(text=text)
+        if text or self._busy:
+            self._bar.grid(row=1, column=0, sticky="ew", padx=A["page_pad_x"], pady=(8, A["page_pad_bottom"]))
+        else:
+            self._bar.grid_remove()
 
     def show_page(self, name: str):
         self.current_page = name
-        self._pages[name].tkraise()
+        # The pages are stacked and stay mapped: on macOS, Tk shows a scrolling
+        # page blank when it is taken out of the layout and put back.
+        holder = self._pages[name]
+        if not holder.winfo_manager():
+            for page in self._pages.values():
+                page.grid(row=0, column=0, sticky="nsew")
+        holder.tkraise()
+        self.power.set_shown(name == "Dashboard")
+        # The Dashboard is centred, the other pages start at the left.
+        self.status_label.configure(anchor="center" if name == "Dashboard" else "w",
+                                    justify="center" if name == "Dashboard" else "left")
         if name == "Statistics":
             self.stats_page.refresh()
         for n, b in self._nav.items():
-            active = n == name
-            b.configure(fg_color=T.SIGNAL_SOFT if active else "transparent",
-                        text_color=T.SIGNAL_INK if active else MUTED)
+            b.set_active(n == name)
         if name == "Custom":
             self._load_custom_text()
+        self.update_idletasks()  # paint the page before a task can change the layout
 
     # ------------------------------------------------------------ dashboard
     def _build_dashboard(self, page):
-        heading(page, "Dashboard", f"System-wide ad blocking for every browser and app on {self.P.device_name}.")
+        self._dash = page
+        self.power = W.PowerButton(page, self._on_power, hidden=self.P.app_hidden)
+        self.power.pack()
+        self.status_title = ctk.CTkLabel(page, text="", font=display_font(A["font_status"]), height=36)
+        self.status_title.pack()
+        self.status_pill = W.Pill(page, height=31, pad=15, size=A["font_pill"])
+        self.status_pill.pack(pady=(8, 26))
 
-        hero = Card(page)
-        hero.pack(fill="x")
-        hero.grid_columnconfigure(1, weight=1)
-        mark = Image.open(self.P.resource_path("assets/mark.png")).convert("RGBA")
-        self._hero_on = ctk.CTkImage(mark, size=(64, 64))
-        grey = mark.convert("LA").convert("RGBA")
-        grey.putalpha(mark.getchannel("A").point(lambda a: int(a * 0.35)))
-        self._hero_off = ctk.CTkImage(grey, size=(64, 64))
-        self.hero_icon = ctk.CTkLabel(hero, image=self._hero_on, text="")
-        self.hero_icon.grid(row=0, column=0, rowspan=3, padx=(T.SPACE[5], T.SPACE[4]), pady=T.SPACE[5])
-        self.status_pill = StatusPill(hero)
-        self.status_pill.grid(row=0, column=1, sticky="sw", pady=(T.SPACE[5], T.SPACE[1]))
-        self.status_title = ctk.CTkLabel(hero, text="", font=font(T.FONT_SIZE["title"] + 4, "bold"),
-                                         text_color=TEXT, anchor="w")
-        self.status_title.grid(row=1, column=1, sticky="w")
-        self.status_sub = ctk.CTkLabel(hero, text="", font=font(T.FONT_SIZE["body"]), text_color=MUTED,
-                                       anchor="w", justify="left", wraplength=420)
-        self.status_sub.grid(row=2, column=1, sticky="nw", pady=(0, T.SPACE[5]))
+        self.warning = Card(page, fill=T.WARNING_SOFT, border=T.WARNING_SOFT)
+        W.IconImage(self.warning, "warning", 20, T.WARNING).pack(side="left", padx=(18, 0), pady=14)
+        self.warning_text = WrapLabel(self.warning, size=13, text_color=T.WARNING)
+        self.warning_text.pack(side="left", fill="x", expand=True, padx=(12, 18), pady=14)
 
-        self.power = toggle(hero, self._on_power_toggle, big=True)
-        self.power.grid(row=0, column=2, rowspan=3, padx=T.SPACE[5])
-        self._busy_widgets.append(self.power)
+        self.stats_card = W.StatsCard(page, ["Blocked today", "Domains blocked", "Last update"],
+                                      A["font_stat"], 22, A["radius_stats"], width=560)
+        self.stats_card.pack()
 
-        stats = ctk.CTkFrame(page, fg_color="transparent")
-        stats.pack(fill="x", pady=T.SPACE[4])
-        for i in range(3):
-            stats.grid_columnconfigure(i, weight=1, uniform="s")
-        self.stat_count = StatCard(stats, "Blocked", "domains in the hosts file")
-        self.stat_update = StatCard(stats, "Last update", "of the blocklists")
-        self.stat_hosts = StatCard(stats, "Hosts file", "managed section")
-        for i, c in enumerate((self.stat_count, self.stat_update, self.stat_hosts)):
-            c.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else T.SPACE[3], 0))
-        for c in (self.stat_update, self.stat_hosts):
-            c.value.configure(font=font(T.FONT_SIZE["title"], "bold"), text_color=TEXT,
-                              height=int(T.FONT_SIZE["display"] * 1.4))
+        row = ctk.CTkFrame(page, fg_color="transparent")
+        row.pack(pady=(20, 0))
+        self.dash_update = PillButton(row, "Update blocklists", self.update_lists, icon="refresh")
+        self.dash_update.pack(side="left")
+        PillButton(row, "Statistics", lambda: self.show_page("Statistics"), icon="statistics",
+                   width=self.dash_update.cget("width")).pack(side="left", padx=(12, 0))
+        self._busy_widgets.append(self.dash_update)
 
         # Milestone notes: plain text, shown once, no pop-up.
-        self.milestone = ctk.CTkLabel(page, text="", text_color=T.SIGNAL_INK, anchor="w",
-                                      font=font(T.FONT_SIZE["small"], "bold"))
-        self.milestone.pack(fill="x")
-        self.warning = ctk.CTkLabel(page, text="", text_color=T.WARNING, anchor="w", justify="left",
-                                    wraplength=560)
-        self.warning.pack(fill="x")
+        self.milestone = WrapLabel(page, text_color=T.SIGNAL_INK, anchor="center", weight="medium")
+        self._right.bind("<Configure>", self._fit_dashboard)
+
+    def _fit_dashboard(self, event):
+        """Cards are at most 560 wide; extra window height is shared above and below."""
+        scale = self.stats_card._reverse_widget_scaling
+        width = min(560, int(scale(event.width)) - 2 * A["page_pad_x"])
+        if width > 100 and width != self.stats_card.cget("width"):
+            self.stats_card.configure(width=width)
+            if self.warning_text.cget("text"):
+                self._show_warning(self.warning_text.cget("text"))
+        extra = max(0, int(scale(event.height)) - A["window_height"]) // 2
+        self._dash.pack_configure(pady=self.stats_card.px(A["page_pad_top"] + extra))
+        self.after_idle(self.power.follow)
+
+    def _show_warning(self, text: str):
+        self.warning_text.configure(text=text)
+        if text:
+            side = max(0, (self._dash.winfo_width() - self.stats_card.px(self.stats_card.cget("width"))) // 2)
+            side = int(self.stats_card._reverse_widget_scaling(side))
+            self.warning.pack(fill="x", padx=side, pady=(0, 14), before=self.stats_card)
+        else:
+            self.warning.pack_forget()
 
     def _build_statistics(self, page):
         self.stats_page = stats_ui.StatisticsPage(self, page)
 
     def refresh_status(self):
         st = self.ctrl.status()
-        on = st["protected"]
+        on = self._protected = st["protected"]
         # The real hosts file is the source of truth.
         self.ctrl.settings["protection_enabled"] = on
-        self.power.select() if on else self.power.deselect()
-        self.hero_icon.configure(image=self._hero_on if on else self._hero_off)
-        self.status_pill.set(on, "Protected" if on else "Off")
-        self.status_title.configure(text="Ads are blocked" if on else "Protection is off")
-        self.status_sub.configure(
-            text=f"Covers every browser and app on {self.P.device_name}."
-            if on else "Turn it on to block ads in every browser and app.")
-        self.stat_count.value.configure(text=f"{st['blocked_count']:,}",
-                                        text_color=T.SIGNAL if on else MUTED)
-        self.stat_update.value.configure(text=relative_time(st["last_update"]))
-        if st["method"] == "dns":
-            self.stat_hosts.value.configure(text="DNS filter" if st["dns_ok"] else "Not answering")
-            self.stat_hosts.caption.configure(text="blocks + counts lookups")
-            self.stat_count.caption.configure(text="domains blocked")
+        self.power.set(on, self._busy)
+        self.status_title.configure(text="Protected" if on else "Protection off",
+                                    text_color=T.INK if on else T.INK_MUTED)
+        self.status_pill.set(f"Every browser and app on {self.P.device_name}" if on
+                             else "Turn it on to block ads everywhere",
+                             dot=T.SIGNAL if on else T.LINE_STRONG, border=T.LINE)
+        if on:
+            self.side_pill.set("Protected", fill=T.SIGNAL_SOFT, fg=T.SIGNAL_INK, dot=T.SIGNAL_INK)
         else:
-            path = st["hosts_path"]
-            self.stat_hosts.value.configure(text=path if len(path) <= 16 else "…" + path[-15:])
-            self.stat_hosts.caption.configure(text="managed section")
-            self.stat_count.caption.configure(text="domains in the hosts file")
-        self.warning.configure(text=st["error"] or "")
+            self.side_pill.set("Off", fill=T.SURFACE_HOVER, fg=T.INK_MUTED, dot=T.INK_MUTED)
+        self.stats_card.set(1, f"{st['blocked_count']:,}")
+        self.stats_card.set(2, relative_time(st["last_update"]))
+        self._show_warning(st["error"] or "")
+        self._update_counts()
         if self.menubar:
             self.menubar.refresh()
 
-    def _on_power_toggle(self):
-        want = bool(self.power.get())
-        # Show the real state until the change succeeds.
-        self.power.select() if not want else self.power.deselect()
-        self.set_protection(want)
+    def _on_power(self):
+        # The button keeps showing the real state until the change succeeds.
+        self.set_protection(not self._protected)
 
     def set_protection(self, enabled: bool):
         label = "Turning protection on…" if enabled else "Turning protection off…"
@@ -522,34 +461,40 @@ class App(ctk.CTk):
 
     # --------------------------------------------------------------- sources
     def _build_sources(self, page):
-        heading(page, "Blocklists",
-                "Public lists of ad, tracker and malware domains. They're merged, de-duplicated "
-                "and written to the hosts file as 0.0.0.0 entries.")
-        self.source_vars: dict[str, ctk.BooleanVar] = {}
+        heading(page, "Blocklists", "Public lists of ad, tracker and malware domains, merged and de-duplicated.")
+        self.source_toggles: dict[str, W.Toggle] = {}
+        self.source_counts: dict[str, W.Pill] = {}
         for src in blocklists.SOURCES:
             card = Card(page)
-            card.pack(fill="x", pady=T.SPACE[1])
-            var = ctk.BooleanVar(value=bool(self.ctrl.settings["sources"].get(src.id)))
-            self.source_vars[src.id] = var
-            cb = ctk.CTkCheckBox(card, text=src.name, variable=var, command=self._save_sources,
-                                 fg_color=ACCENT, hover_color=ACCENT_HOVER, border_color=T.LINE_STRONG,
-                                 corner_radius=6, checkmark_color=T.ON_SIGNAL,
-                                 font=font(14, "bold"), text_color=TEXT)
-            cb.pack(anchor="w", padx=T.SPACE[4], pady=(T.SPACE[3], 0))
-            ctk.CTkLabel(card, text=src.description, text_color=MUTED, font=font(12),
-                         anchor="w").pack(fill="x", padx=48, pady=(0, T.SPACE[3]))
-            self._busy_widgets.append(cb)
+            card.pack(fill="x", pady=(0, 10))
+            sw = W.Toggle(card, self._save_sources, bool(self.ctrl.settings["sources"].get(src.id)))
+            sw.pack(side="right", padx=(14, 21))
+            count = W.Pill(card, height=24, pad=10, size=12)
+            count.pack(side="right")
+            text = ctk.CTkFrame(card, fg_color="transparent")
+            text.pack(side="left", fill="x", expand=True, padx=(21, 14), pady=17)
+            ctk.CTkLabel(text, text=src.name, font=font(14, "bold"), text_color=T.INK, anchor="w",
+                         height=18).pack(fill="x")
+            WrapLabel(text, src.description).pack(fill="x", pady=(2, 0))
+            self.source_toggles[src.id], self.source_counts[src.id] = sw, count
+            self._busy_widgets.append(sw)
+        self._show_source_counts()
 
-        row = ctk.CTkFrame(page, fg_color="transparent")
-        row.pack(fill="x", pady=(14, 0))
-        self.update_btn = primary_button(row, "Update now", self.update_lists, width=140)
-        self.update_btn.pack(side="left")
+        self.update_btn = primary_button(page, "Update now", self.update_lists)
+        self.update_btn.pack(pady=(10, 0))
         self._busy_widgets.append(self.update_btn)
-        self.source_result = ctk.CTkLabel(row, text="", text_color=MUTED, anchor="w", justify="left")
-        self.source_result.pack(side="left", padx=14)
+        self.source_result = WrapLabel(page, anchor="center")
+        self.source_result.pack(fill="x", pady=(14, 0))
+
+    def _show_source_counts(self):
+        """Domains per list, known once a list has been downloaded."""
+        for sid, pill in self.source_counts.items():
+            n = self.ctrl.settings["source_counts"].get(sid)
+            if n:
+                pill.set(f"{n:,}", fill=T.SURFACE_HOVER)
 
     def _save_sources(self):
-        self.ctrl.settings["sources"] = {k: bool(v.get()) for k, v in self.source_vars.items()}
+        self.ctrl.settings["sources"] = {k: bool(v.get()) for k, v in self.source_toggles.items()}
         self.ctrl.save_settings()
 
     def update_lists(self, quiet: bool = False):
@@ -562,6 +507,7 @@ class App(ctk.CTk):
                 failed = ", ".join(blocklists.SOURCES_BY_ID[k].name for k in result.errors)
                 msg += f"\nCouldn't download: {failed} (kept the others)"
             self.source_result.configure(text=msg)
+            self._show_source_counts()
             self._done("Blocklists updated.")
 
         self.run_task("Updating blocklists…", lambda p: self.ctrl.update_blocklists(p),
@@ -575,33 +521,28 @@ class App(ctk.CTk):
 
     # ---------------------------------------------------------------- custom
     def _build_custom(self, page):
-        heading(page, "Custom rules",
-                "One domain per line. The allowlist always wins: a domain listed there is never "
-                "blocked, even if a blocklist or your block list contains it. Subdomains are included.")
+        heading(page, "Custom rules", "One domain per line, subdomains included. “Never block” always wins.")
+        # Packed from the bottom, so the text boxes take what is left.
+        self.custom_result = WrapLabel(page, anchor="center")
+        self.custom_result.pack(side="bottom", fill="x")
+        self.save_custom_btn = primary_button(page, "Save and apply", self.save_custom)
+        self.save_custom_btn.pack(side="bottom", pady=(20, 10))
+        self._busy_widgets.append(self.save_custom_btn)
         cols = ctk.CTkFrame(page, fg_color="transparent")
         cols.pack(fill="both", expand=True)
         cols.grid_columnconfigure((0, 1), weight=1, uniform="c")
-        cols.grid_rowconfigure(1, weight=1)
+        cols.grid_rowconfigure(0, weight=1)
         self.block_text = self._domain_box(cols, 0, "Always block", "e.g. ads.example.com")
         self.allow_text = self._domain_box(cols, 1, "Never block", "e.g. example.com")
 
-        row = ctk.CTkFrame(page, fg_color="transparent")
-        row.pack(fill="x", pady=(14, 0))
-        self.save_custom_btn = primary_button(row, "Save and apply", self.save_custom, width=150)
-        self.save_custom_btn.pack(side="left")
-        self._busy_widgets.append(self.save_custom_btn)
-        self.custom_result = ctk.CTkLabel(row, text="", text_color=MUTED, anchor="w")
-        self.custom_result.pack(side="left", padx=14)
-
     def _domain_box(self, parent, col, title, hint):
-        section_label(parent, title).grid(row=0, column=col, sticky="ew",
-                                          padx=(0 if col == 0 else T.SPACE[3], 0), pady=(0, T.SPACE[2]))
-        box = ctk.CTkTextbox(parent, fg_color=SURFACE, border_color=BORDER, border_width=1,
-                             corner_radius=T.RADIUS["md"], font=ctk.CTkFont(family=self.P.mono_font, size=13),
-                             text_color=TEXT)
-        box.grid(row=1, column=col, sticky="nsew", padx=(0 if col == 0 else T.SPACE[3], 0))
-        ctk.CTkLabel(parent, text=hint, text_color=MUTED, font=font(11), anchor="w").grid(
-            row=2, column=col, sticky="ew", padx=(0 if col == 0 else T.SPACE[3], 0), pady=(T.SPACE[1], 0))
+        card = Card(parent)
+        card.grid(row=0, column=col, sticky="nsew", padx=(0, 7) if col == 0 else (7, 0))
+        ctk.CTkLabel(card, text=title, font=font(14, "bold"), text_color=T.INK, anchor="w",
+                     height=18).pack(fill="x", padx=20, pady=(18, 0))
+        WrapLabel(card, hint).pack(fill="x", padx=20, pady=(2, 12))
+        box = W.TextCard(card, ctk.CTkFont(family=self.P.mono_font, size=13))
+        box.pack(fill="both", expand=True, padx=20, pady=(0, 20))
         return box
 
     def _load_custom_text(self):
@@ -631,82 +572,76 @@ class App(ctk.CTk):
     # -------------------------------------------------------------- settings
     def _build_settings(self, page):
         heading(page, "Settings", "Startup, blocking method, statistics and recovery.")
-        card = Card(page)
-        card.pack(fill="x")
-        self.login_switch = self._setting_switch(
+        s = self.ctrl.settings
+        card = self._group(page, "General", first=True)
+        self.login_switch = self._row(
             card, self.P.autostart_title, self.P.autostart_description,
-            self.ctrl.settings["start_at_login"] and self.P.autostart_enabled(),
-            self._on_login_toggle)
-        self.auto_switch = self._setting_switch(
-            card, "Update blocklists automatically",
-            self.P.update_hint,
-            self.ctrl.settings["auto_update"], self._on_auto_toggle)
+            lambda m: W.Toggle(m, self._on_login_toggle, s["start_at_login"] and self.P.autostart_enabled()))
+        self.auto_switch = self._row(card, "Update blocklists automatically", self.P.update_hint,
+                                     lambda m: W.Toggle(m, self._on_auto_toggle, s["auto_update"]))
+        self.theme_seg = self._row(card, "Appearance", "Match the system, or always use light or dark.",
+                                   lambda m: W.Segmented(m, list(APPEARANCE.values()), self._on_theme))
+        self.theme_seg.set(APPEARANCE.get(s.get("theme", "system"), "System"))
 
-        theme_row = ctk.CTkFrame(card, fg_color="transparent")
-        theme_row.pack(fill="x", padx=18, pady=(10, 14))
-        text = ctk.CTkFrame(theme_row, fg_color="transparent")
-        text.pack(side="left", fill="x", expand=True)
-        ctk.CTkLabel(text, text="Appearance", font=font(14, "bold"), text_color=TEXT,
-                     anchor="w").pack(fill="x")
-        ctk.CTkLabel(text, text="Match the system, or always use light or dark.", font=font(12),
-                     text_color=MUTED, anchor="w").pack(fill="x")
-        self.theme_seg = ctk.CTkSegmentedButton(
-            theme_row, values=list(APPEARANCE.values()), command=self._on_theme,
-            font=font(T.FONT_SIZE["small"], "bold"), height=32, corner_radius=T.RADIUS["sm"],
-            fg_color=SURFACE_2, unselected_color=SURFACE_2, unselected_hover_color=BORDER,
-            selected_color=ACCENT, selected_hover_color=ACCENT_HOVER, text_color=TEXT)
-        self.theme_seg.set(APPEARANCE.get(self.ctrl.settings.get("theme", "system"), "System"))
-        self.theme_seg.pack(side="right")
-
-        self._build_method_card(page)
-        self._build_stats_card(page)
-
-        card2 = Card(page)
-        card2.pack(fill="x", pady=T.SPACE[4])
-        ctk.CTkLabel(card2, text="Restore original hosts file", font=font(14, "bold"),
-                     text_color=TEXT, anchor="w").pack(fill="x", padx=18, pady=(14, 0))
-        backup = self.P.existing_backup() or self.P.backup_path()
-        # Only users upgrading from MyAdBlocker still have just its backup.
-        who = "MyAdBlocker's" if backup == self.P.legacy_backup_path() else "Snip's"
-        ctk.CTkLabel(card2, text=f"Puts back the copy saved before {who} first change\n"
-                                 f"({backup}) and turns protection off.",
-                     text_color=MUTED, font=font(12), anchor="w", justify="left",
-                     wraplength=520).pack(fill="x", padx=18)
-        self.restore_btn = secondary_button(card2, "Restore original", self.restore, width=170)
-        self.restore_btn.pack(anchor="w", padx=18, pady=14)
-        self._busy_widgets.append(self.restore_btn)
-
-        row = ctk.CTkFrame(page, fg_color="transparent")
-        row.pack(fill="x")
-        secondary_button(row, "Open logs folder",
-                         lambda: self.P.open_path(self.P.log_dir()), width=160).pack(side="left")
-        secondary_button(row, "Open settings folder",
-                         lambda: self.P.open_path(self.P.data_dir()), width=170).pack(
-            side="left", padx=10)
-
-    # ---- Settings → Blocking method --------------------------------------
-    METHODS = {"Hosts file": "hosts", "DNS filter": "dns"}
-
-    def _build_method_card(self, page):
-        card = Card(page)
-        card.pack(fill="x", pady=(T.SPACE[4], 0))
-        row = ctk.CTkFrame(card, fg_color="transparent")
-        row.pack(fill="x", padx=18, pady=(14, 4))
-        ctk.CTkLabel(row, text="Blocking method", font=font(14, "bold"), text_color=TEXT,
-                     anchor="w").pack(side="left")
-        self.method_seg = ctk.CTkSegmentedButton(
-            row, values=list(self.METHODS), command=self._on_method,
-            font=font(T.FONT_SIZE["small"], "bold"), height=32, corner_radius=T.RADIUS["sm"],
-            fg_color=SURFACE_2, unselected_color=SURFACE_2, unselected_hover_color=BORDER,
-            selected_color=ACCENT, selected_hover_color=ACCENT_HOVER, text_color=TEXT)
-        self.method_seg.pack(side="right")
+        card = self._group(page, "Blocking")
+        self.method_seg = self._row(card, "Blocking method", "",
+                                    lambda m: W.Segmented(m, list(self.METHODS), self._on_method))
+        self.method_desc = self._row_desc
         self._busy_widgets.append(self.method_seg)
-        self.method_desc = ctk.CTkLabel(card, text="", font=font(12), text_color=MUTED, anchor="w",
-                                        justify="left", wraplength=560)
-        self.method_desc.pack(fill="x", padx=18, pady=(0, 14))
         self._show_method()
         if not self.P.supports_dns_filter:
             self.method_seg.configure(state="disabled")
+
+        card = self._group(page, "Statistics")
+        self._row(card, "Export all statistics", "Totals per day and per domain (CSV), plus a full copy for Import.",
+                  lambda m: small_button(m, "Export…", self.export_stats))
+        self._row(card, "Import statistics", "Adds a statistics.json export. Nothing is counted twice.",
+                  lambda m: small_button(m, "Import…", self.import_stats))
+        path = stats_mod.db_path(self.P.data_dir())
+        self._row(card, "Statistics folder",
+                  f"Kept for the lifetime of the app, only on {self.P.device_name}, in {path}. Backed up once a day "
+                  "(stats.backup.db). Kept if you uninstall, so a reinstall continues the same totals.",
+                  lambda m: small_button(m, "Open", lambda: self.P.open_path(self.P.data_dir())))
+        self._row(card, "Reset all statistics", "Erases every count. You confirm by typing RESET.",
+                  lambda m: small_button(m, "Reset…", self.reset_stats))
+
+        card = self._group(page, "Files and recovery")
+        backup = self.P.existing_backup() or self.P.backup_path()
+        # Only users upgrading from MyAdBlocker still have just its backup.
+        who = "MyAdBlocker's" if backup == self.P.legacy_backup_path() else "Snip's"
+        self.restore_btn = self._row(
+            card, "Restore original hosts file",
+            f"Puts back the copy saved before {who} first change ({backup}) and turns protection off.",
+            lambda m: small_button(m, "Restore…", self.restore))
+        self._busy_widgets.append(self.restore_btn)
+        self._row(card, "Logs folder", "Useful when something goes wrong.",
+                  lambda m: small_button(m, "Open", lambda: self.P.open_path(self.P.log_dir())))
+        self._row(card, "Settings folder", "Your settings and the downloaded blocklists.",
+                  lambda m: small_button(m, "Open", lambda: self.P.open_path(self.P.data_dir())))
+
+    def _group(self, page, title: str, first: bool = False) -> Card:
+        W.TrackedLabel(page, title).pack(anchor="w", padx=20, pady=(0 if first else 22, 8))
+        card = Card(page)
+        card.pack(fill="x")
+        return card
+
+    def _row(self, card, title: str, desc: str, make: Callable):
+        """One settings row: title and description left, control right."""
+        if card.winfo_children():
+            W.Divider(card).pack(fill="x", padx=20)
+        row = ctk.CTkFrame(card, fg_color="transparent")
+        row.pack(fill="x", padx=20, pady=16)
+        control = make(row)
+        control.pack(side="right", padx=(20, 0))
+        text = ctk.CTkFrame(row, fg_color="transparent")
+        text.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(text, text=title, font=font(14, "bold"), text_color=T.INK, anchor="w", height=18).pack(fill="x")
+        self._row_desc = WrapLabel(text, desc)
+        self._row_desc.pack(fill="x", pady=(2, 0))
+        return control
+
+    # ---- Settings → Blocking method --------------------------------------
+    METHODS = {"Hosts file": "hosts", "DNS filter": "dns"}
 
     def _show_method(self):
         method = self.ctrl.method
@@ -758,26 +693,6 @@ class App(ctk.CTk):
         self.run_task("Switching blocking method…", work, on_success=done)
 
     # ---- Settings → Statistics ---------------------------------------------
-    def _build_stats_card(self, page):
-        card = Card(page)
-        card.pack(fill="x", pady=(T.SPACE[4], 0))
-        ctk.CTkLabel(card, text="Statistics", font=font(14, "bold"), text_color=TEXT,
-                     anchor="w").pack(fill="x", padx=18, pady=(14, 0))
-        path = stats_mod.db_path(self.P.data_dir())
-        ctk.CTkLabel(card, text=f"Kept for the lifetime of the app, only on {self.P.device_name}, in\n"
-                                f"{path}\nBacked up automatically once a day (stats.backup.db). "
-                                "Kept if you uninstall, so a reinstall continues the same totals.",
-                     font=font(12), text_color=MUTED, anchor="w", justify="left",
-                     wraplength=560).pack(fill="x", padx=18)
-        row = ctk.CTkFrame(card, fg_color="transparent")
-        row.pack(fill="x", padx=18, pady=(10, 6))
-        secondary_button(row, "Export all statistics", self.export_stats, width=170).pack(side="left")
-        secondary_button(row, "Import statistics", self.import_stats, width=150).pack(side="left", padx=8)
-        secondary_button(row, "Open statistics folder",
-                         lambda: self.P.open_path(self.P.data_dir()), width=180).pack(side="left")
-        secondary_button(card, "Reset all statistics…", self.reset_stats, width=180).pack(
-            anchor="w", padx=18, pady=(4, 14))
-
     def _need_stats(self):
         db = self.ctrl.stats
         if db is None:
@@ -836,24 +751,12 @@ class App(ctk.CTk):
         def confirmed():
             db.reset()
             self.milestone_text = ""
-            self.milestone.configure(text="")
+            self._show_milestone()
+            self._update_counts()
             self.stats_page.refresh()
             self._done("All statistics were erased.")
 
         stats_ui.ResetDialog(self, db.lifetime(), confirmed)
-
-    def _setting_switch(self, parent, title, desc, value, command):
-        row = ctk.CTkFrame(parent, fg_color="transparent")
-        row.pack(fill="x", padx=18, pady=10)
-        text = ctk.CTkFrame(row, fg_color="transparent")
-        text.pack(side="left", fill="x", expand=True)
-        ctk.CTkLabel(text, text=title, font=font(14, "bold"), text_color=TEXT,
-                     anchor="w").pack(fill="x")
-        ctk.CTkLabel(text, text=desc, font=font(12), text_color=MUTED, anchor="w").pack(fill="x")
-        sw = toggle(row, command)
-        sw.pack(side="right")
-        sw.select() if value else sw.deselect()
-        return sw
 
     def _on_login_toggle(self):
         want = bool(self.login_switch.get())
@@ -871,7 +774,6 @@ class App(ctk.CTk):
         self.ctrl.save_settings()
         ctk.set_appearance_mode(label)
         self.P.on_appearance_changed(self, ctk.get_appearance_mode() == "Dark")
-        self.after(50, self.stats_page.redraw)  # the chart is plain Tk: recolour it
 
     def _on_auto_toggle(self):
         self.ctrl.settings["auto_update"] = bool(self.auto_switch.get())
@@ -893,7 +795,7 @@ class App(ctk.CTk):
                  on_success: Callable[[Any], None] | None = None, quiet: bool = False):
         """Run `fn(progress)` in a worker thread and report back on the Tk thread."""
         if self._busy:
-            self.status_label.configure(text="Please wait for the current task to finish…")
+            self._say("Please wait for the current task to finish…")
             return
         self._set_busy(True, label)
 
@@ -923,7 +825,7 @@ class App(ctk.CTk):
                     _, frac, msg = item
                     self.progress.set(max(0.0, min(1.0, frac)))
                     if msg:
-                        self.status_label.configure(text=msg)
+                        self._say(msg)
                 elif kind == "done":
                     _, cb, result = item
                     self._set_busy(False)
@@ -935,7 +837,7 @@ class App(ctk.CTk):
                     self._set_busy(False)
                     self.refresh_status()
                     title, msg = friendly_error(exc)
-                    self.status_label.configure(text=f"{title}. {msg.splitlines()[0]}")
+                    self._say(f"{title}. {msg.splitlines()[0]}")
                     if not quiet and not isinstance(exc, platform_base.PrivilegeCancelled):
                         messagebox.showerror(title, msg, parent=self)
                 elif kind == "call":
@@ -950,21 +852,36 @@ class App(ctk.CTk):
         state = "disabled" if busy else "normal"
         for w in self._busy_widgets:
             w.configure(state=state)
+        if not busy and not self.P.supports_dns_filter:
+            self.method_seg.configure(state="disabled")
+        self.power.set(self._protected, busy)
         if busy:
             self.progress.set(0)
-            self.progress.pack(fill="x", pady=(0, 6), before=self.status_label)
-            self.status_label.configure(text=label)
+            self.progress.pack(fill="x", pady=(0, 8), before=self.status_label)
+            self._say(label)
         else:
             self.progress.pack_forget()
+        if self.panel:
+            self.panel.refresh()
 
     def _done(self, msg: str):
-        self.status_label.configure(text=msg)
+        self._say(msg, brief=True)
 
     # ------------------------------------------------------- window control
     def show_window(self):
         self.deiconify()
         self.P.bring_to_front(self)
         self.refresh_status()
+
+    def open_page(self, name: str):
+        self.show_window()
+        self.show_page(name)
+
+    def toggle_panel(self):
+        """The small window under the menu bar icon / above the tray."""
+        if self.panel is None:
+            self.panel = QuickPanel(self)
+        self.panel.toggle()
 
     def hide_window(self):
         if self.menubar:

@@ -33,6 +33,7 @@ import tempfile
 from pathlib import Path
 
 import legacy
+import theme
 from platform_base import DnsFilterError, HostsWriteError, Platform, PrivilegeCancelled
 
 log = logging.getLogger(__name__)
@@ -195,6 +196,62 @@ def build_dns_disable_script(original: dict[str, list[str]], hosts_part: str | N
 # The platform
 # ---------------------------------------------------------------------------
 
+class BreathingHalo:
+    """The outer halo of the power button, animated by macOS (Core Animation).
+
+    Any change in a Tk window makes Tk repaint all of it on macOS, so a timer
+    at 20 pictures a second costs about 20% of a CPU core. This ring is a
+    layer above Tk's own drawing; the app does nothing while it moves.
+    """
+
+    def __init__(self, widget, size: int, ring: int, color: str, loop_ms: int) -> None:
+        from AppKit import NSApplication, NSColor
+        from Quartz import CABasicAnimation, CALayer, CAMediaTimingFunction
+        self.widget, self.size = widget, size
+        top = widget.winfo_toplevel()
+        self.top = top
+        window = next(w for w in NSApplication.sharedApplication().windows()
+                      if w.title() == top.title() and w.className() == "TKWindow")
+        self.view = window.contentView()
+        self.view.setWantsLayer_(True)
+        layer = CALayer.layer()
+        rgb = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        layer.setBounds_(((0, 0), (size, size)))
+        layer.setCornerRadius_(size / 2)
+        layer.setBorderWidth_(ring)
+        layer.setBorderColor_(NSColor.colorWithSRGBRed_green_blue_alpha_(*rgb, 1).CGColor())
+        layer.setOpacity_(0.55)
+        ease = CAMediaTimingFunction.functionWithName_("easeInEaseOut")
+        for key, start, end in (("transform.scale", 1.0, 0.94), ("opacity", 0.55, 0.25)):
+            move = CABasicAnimation.animationWithKeyPath_(key)
+            move.setFromValue_(start)
+            move.setToValue_(end)
+            move.setDuration_(loop_ms / 2000)
+            move.setAutoreverses_(True)
+            move.setRepeatCount_(float("inf"))
+            move.setTimingFunction_(ease)
+            layer.addAnimation_forKey_(move, key)
+        self.layer = layer
+        self.place()
+        self.view.layer().addSublayer_(layer)
+
+    def place(self) -> None:
+        """Follow the button (after a resize or scroll)."""
+        from Quartz import CATransaction
+        x = self.widget.winfo_rootx() - self.top.winfo_rootx() + self.size / 2
+        y = self.widget.winfo_rooty() - self.top.winfo_rooty() + self.size / 2
+        if not self.view.layer().contentsAreFlipped():
+            y = self.view.bounds().size.height - y
+        CATransaction.begin()
+        CATransaction.setDisableActions_(True)  # jump there, don't glide
+        self.layer.setPosition_((x, y))
+        CATransaction.commit()
+
+    def remove(self) -> None:
+        self.layer.removeAllAnimations()
+        self.layer.removeFromSuperlayer()
+
+
 class MacPlatform(Platform):
     name = "macOS"
     device_name = "this Mac"
@@ -204,6 +261,7 @@ class MacPlatform(Platform):
     update_hint = "Download fresh lists every 7 days. Applying them asks for your password."
     cancelled_message = "The password prompt was cancelled. Nothing was changed."
     fallback_font = "Helvetica Neue"
+    fallback_display_font = "Helvetica Neue"
     mono_font = "Menlo"
 
     def __init__(self, app_dir: Path | str | None = HERE) -> None:
@@ -395,6 +453,14 @@ class MacPlatform(Platform):
     # ---- fonts / window / tray ---------------------------------------------
     def register_font(self, path: str) -> bool:
         """Register a .ttf for this process only with CoreText (no extra deps)."""
+        try:
+            # macOS thickens text by about half a pixel, which makes round shapes
+            # (characters of the shape font) squarish. Off for this process only;
+            # registered defaults are never written to disk.
+            from AppKit import NSUserDefaults
+            NSUserDefaults.standardUserDefaults().registerDefaults_({"AppleFontSmoothing": 0})
+        except Exception:  # noqa: BLE001 (cosmetic)
+            log.debug("Could not turn off font smoothing", exc_info=True)
         cf = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreFoundation"))
         ct = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreText"))
         cf.CFURLCreateFromFileSystemRepresentation.restype = ctypes.c_void_p
@@ -419,6 +485,68 @@ class MacPlatform(Platform):
         # Clicking the Dock icon re-opens the window; Cmd+Q really quits.
         app.createcommand("tk::mac::ReopenApplication", app.show_window)
         app.createcommand("tk::mac::Quit", app.quit_app)
+
+    smooth_canvas = True
+
+    def app_hidden(self) -> bool:  # Cmd+H: Tk still thinks the window is visible
+        try:
+            from AppKit import NSApplication
+            return bool(NSApplication.sharedApplication().isHidden())
+        except Exception:  # noqa: BLE001
+            return False
+
+    def breathing_halo(self, widget, size: int, ring: int, color: str, loop_ms: int):
+        try:
+            return BreathingHalo(widget, size, ring, color, loop_ms)
+        except Exception:  # noqa: BLE001 (the button then animates with a timer)
+            log.debug("Core Animation unavailable", exc_info=True)
+            return None
+
+    # ---- quick panel ---------------------------------------------------------
+    def style_panel(self, win):
+        win.tk.call("::tk::unsupported::MacWindowStyle", "style", win._w, "plain", "none")
+        win.attributes("-topmost", True)
+        win.attributes("-transparent", True)
+        return theme.LINE  # what is outside the rounded corners is cut off in focus_panel()
+
+    def panel_position(self, app, width: int, height: int) -> tuple[int, int]:
+        """Centred under the menu bar icon (top right if its place is unknown)."""
+        frame = app.menubar.button_frame() if app.menubar else None
+        try:
+            from AppKit import NSScreen
+            screens = list(NSScreen.screens())
+            top = screens[0].frame().size.height  # Cocoa counts from the bottom of the main screen
+            if frame:
+                x, y, w, _h = frame
+                area = next((s.frame() for s in screens if s.frame().origin.x <= x < s.frame().origin.x
+                             + s.frame().size.width and s.frame().origin.y <= y <= s.frame().origin.y
+                             + s.frame().size.height), None)
+                if area:
+                    left, right = area.origin.x + 8, area.origin.x + area.size.width - width - 8
+                    return round(min(max(x + w / 2 - width / 2, left), right)), round(top - y + 6)
+            area = screens[0].visibleFrame()
+            return (round(area.origin.x + area.size.width - width - 12),
+                    round(top - area.origin.y - area.size.height + 6))
+        except Exception:  # noqa: BLE001
+            return super().panel_position(app, width, height)
+
+    def focus_panel(self, win) -> None:
+        try:
+            from AppKit import NSApplication, NSColor
+            app = NSApplication.sharedApplication()
+            for w in app.windows():
+                if w.title() == win.title():
+                    w.setBackgroundColor_(NSColor.clearColor())
+                    view = w.contentView()
+                    view.setWantsLayer_(True)
+                    view.layer().setCornerRadius_(theme.APP["radius_panel"])
+                    view.layer().setMasksToBounds_(True)
+                    w.setHasShadow_(True)
+                    w.invalidateShadow()
+            app.activateIgnoringOtherApps_(True)
+        except Exception:  # noqa: BLE001
+            log.debug("Could not activate the app", exc_info=True)
+        win.focus_force()
 
     def create_tray(self, **callbacks):
         from menubar import MenuBar

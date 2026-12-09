@@ -493,6 +493,10 @@ class StatsDB:
                 "protected_seconds": prot, "first_use": first, "blocklist_updates": updates,
                 "days_used": days}
 
+    def blocked_today(self) -> int:
+        return self.q("SELECT COALESCE(SUM(dns_blocked + chrome_blocked), 0) FROM daily WHERE day = ?",
+                      (self.now().strftime(DAY_FMT),))[0][0]
+
     def series(self, period: str, now: datetime | None = None) -> tuple[str, list[tuple[datetime, int, int]]]:
         """Chart data for a period: (bucket, [(bucket start, dns, chrome)]).
 

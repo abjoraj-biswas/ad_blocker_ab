@@ -1,0 +1,80 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../chrome-extension/styles/tokens.css">
+<style>
+*{box-sizing:border-box;margin:0}
+body{font-family:var(--font);background:var(--c-bg);color:var(--c-ink);-webkit-font-smoothing:antialiased}
+.wrap{width:1100px;min-height:720px;display:grid;grid-template-columns:240px 1fr;gap:40px;padding:48px 56px}
+.icon,nav svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;padding:0 12px 28px}
+.brand svg{width:28px;height:28px;color:var(--c-signal)}
+nav a{display:flex;align-items:center;gap:12px;height:42px;padding:0 16px;border-radius:999px;color:var(--c-ink-muted);font-weight:500;font-size:14px;margin-bottom:4px}
+nav a .c{margin-left:auto;font-size:12px;padding:2px 8px;border-radius:999px;background:var(--c-surface-hover);color:var(--c-ink-muted)}
+nav a.on{background:var(--c-signal-soft);color:var(--c-signal-ink)}
+nav a.on .c{background:transparent;color:var(--c-signal-ink)}
+.prot{margin-top:28px;display:flex;flex-direction:column;align-items:center;gap:10px;padding:22px 16px;border-radius:24px;background:var(--c-surface);border:1px solid var(--c-line);text-align:center}
+.mini{position:relative;width:84px;height:84px;display:grid;place-items:center}
+.mini .h{position:absolute;inset:0;border-radius:50%;background:var(--c-signal-soft);opacity:.7}
+.mini .d{position:relative;width:64px;height:64px;border-radius:50%;background:var(--c-signal);color:#fff;display:grid;place-items:center;box-shadow:0 8px 20px -8px rgba(238,75,43,.6)}
+.mini svg{width:26px;height:26px}
+.prot b{font-size:15px}.prot span{font-size:12px;color:var(--c-ink-muted)}
+.ph{font-size:28px;font-weight:700;letter-spacing:-.4px}
+.pd{font-size:14px;color:var(--c-ink-muted);margin:6px 0 24px}
+.card{background:var(--c-surface);border:1px solid var(--c-line);border-radius:24px;padding:24px}
+.add{display:flex;gap:10px;padding:6px;border-radius:999px;background:var(--c-bg);border:1px solid var(--c-line)}
+.add .in{flex:1;display:flex;align-items:center;gap:10px;padding:0 14px;color:var(--c-ink-muted);font-size:14px}
+.btn{height:42px;padding:0 22px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:500;font-size:14px;border:1px solid var(--c-line-strong);color:var(--c-ink)}
+.pri{background:var(--c-signal-strong);color:#fff;border-color:transparent}
+.ghost{border-color:transparent;color:var(--c-ink-muted);height:34px;padding:0 14px}
+.list{margin-top:18px}
+.row{display:flex;align-items:center;gap:14px;padding:12px 8px;border-top:1px solid var(--c-line)}
+.row:first-child{border-top:0}
+.fav{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;background:var(--c-signal-soft);color:var(--c-signal-ink)}
+.fav.n{background:var(--c-surface-hover);color:var(--c-ink-muted)}
+.row .t{font-weight:500;font-size:14px}.row .s{font-size:12px;color:var(--c-ink-muted)}
+.row .g{flex:1}
+.lbl{font-size:11px;font-weight:500;letter-spacing:1.2px;text-transform:uppercase;color:var(--c-ink-muted)}
+.hero{display:flex;flex-direction:column;align-items:center;text-align:center;padding:36px 24px}
+.big{font-size:64px;font-weight:700;letter-spacing:-2px;color:var(--c-signal);line-height:1;margin:12px 0 8px;font-variant-numeric:tabular-nums}
+.split{display:grid;grid-template-columns:1fr 1px 1fr 1px 1fr;align-items:center;margin-top:16px;padding:20px 0}
+.split .st{display:flex;flex-direction:column;align-items:center;gap:6px}.split .dv{height:40px;background:var(--c-line)}
+.num{font-size:28px;font-weight:700;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.foot{display:flex;justify-content:center;margin-top:20px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.tile{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:32px 24px}
+.ic{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;background:var(--c-signal-soft);color:var(--c-signal-ink)}
+.ic .icon{width:26px;height:26px}
+.tile b{font-size:16px}.tile p{font-size:13px;color:var(--c-ink-muted);max-width:240px;margin-bottom:8px}
+.note{margin-top:16px;display:flex;align-items:center;gap:10px;padding:14px 18px;border-radius:999px;background:var(--c-surface);border:1px solid var(--c-line);font-size:13px;color:var(--c-ink-muted)}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<clipPath id="cA"><polygon points="-512,-562.9 1536,1485.1 1536,-1000"/></clipPath>
+<clipPath id="cB"><polygon points="-512,-461.1 1536,1586.9 -1000,2000"/></clipPath>
+<symbol id="mark" viewBox="180 180 664 664"><g fill="currentColor"><g transform="translate(20,20)"><circle cx="512" cy="512" r="300" clip-path="url(#cA)"/></g><g transform="translate(-20,-20)"><circle cx="512" cy="512" r="300" clip-path="url(#cB)"/></g></g></symbol>
+</defs></svg>
+<div class="wrap" id="w"></div>
+<script>
+const v=new URLSearchParams(location.search).get('v')||'allow';
+const M='<svg><use href="#mark"/></svg>';
+const I={allow:'<path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/>',custom:'<circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/>',stats:'<path d="M6 19v-6M12 19V5M18 19v-9"/>',backup:'<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/>',up:'<path d="M12 20V9M7.5 13.5L12 9l4.5 4.5M5 4h14"/>',plus:'<path d="M12 5v14M5 12h14"/>',globe:'<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.5 2.5 13.5 0 16M12 4c-2.5 2.5-2.5 13.5 0 16"/>',info:'<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/>'};
+const ic=(k)=>`<svg class="icon" viewBox="0 0 24 24">${I[k]}</svg>`;
+const nav=[['allow','Allowlist','3'],['custom','Custom rules','2'],['stats','Stats',''],['backup','Backup','']].map(([k,n,c])=>`<a class="${k===v?'on':''}"><svg viewBox="0 0 24 24">${I[k]}</svg>${n}${c?`<span class="c">${c}</span>`:''}</a>`).join('');
+const side=`<aside><div class="brand">${M}Snip</div><nav>${nav}</nav><div class="prot"><div class="mini"><span class="h"></span><span class="d">${M}</span></div><b>Protected</b><span>Click to turn off</span></div></aside>`;
+const rows=(arr,lbl)=>arr.map(([d,s],i)=>`<div class="row"><span class="fav ${lbl==='b'?'n':''}">${d[0].toUpperCase()}</span><div class="g"><div class="t">${d}</div><div class="s">${s}</div></div><span class="btn ghost">Remove</span></div>`).join('');
+const P={
+allow:`<div class="ph">Allowlist</div><div class="pd">Sites where Snip is paused. Subdomains are included.</div>
+<div class="card"><div class="add"><span class="in">${ic('globe')}example.com</span><span class="btn pri">${ic('plus')}Add site</span></div>
+<div class="list">${rows([['youtube.com','Paused since 2 Dec'],['github.com','Paused since 28 Nov'],['bank.example.in','Paused since 14 Nov']],'a')}</div></div>
+<div class="note">${ic('info')}Tip: you can also pause a site from the Snip popup.</div>`,
+custom:`<div class="ph">Custom rules</div><div class="pd">Extra domains to block everywhere, on top of the built-in list.</div>
+<div class="card"><div class="add"><span class="in">${ic('custom')}tracker.example.net</span><span class="btn pri">${ic('plus')}Block</span></div>
+<div class="list">${rows([['ads.example.net','Added 3 Dec'],['metrics.shop.com','Added 1 Dec']],'b')}</div></div>`,
+stats:`<div class="ph">Stats</div><div class="pd">Counted on this computer only. Nothing is sent anywhere.</div>
+<div class="card hero"><span class="lbl">All time</span><div class="big">18,342</div><div style="font-size:14px;color:var(--c-ink-muted)">ads and trackers blocked since 9 Dec 2026</div></div>
+<div class="card split" style="margin-top:16px"><div class="st"><span class="num">47</span><span class="lbl">This page</span></div><span class="dv"></span><div class="st"><span class="num">1,204</span><span class="lbl">Today</span></div><span class="dv"></span><div class="st"><span class="num">145</span><span class="lbl">YouTube ads</span></div></div>
+<div class="foot"><span class="btn">Reset stats</span></div>`,
+backup:`<div class="ph">Backup</div><div class="pd">Save your allowlist and custom rules to a file, or load them from one.</div>
+<div class="tiles"><div class="card tile"><span class="ic">${ic('backup')}</span><b>Export settings</b><p>Download a file with your allowlist and custom rules.</p><span class="btn pri">Export</span></div>
+<div class="card tile"><span class="ic">${ic('up')}</span><b>Import settings</b><p>Load a file you exported before. It's merged with what you have.</p><span class="btn">Choose file</span></div></div>
+<div class="note">${ic('info')}Changes apply right away in every tab.</div>`};
+document.getElementById('w').innerHTML=side+`<main>${P[v]}</main>`;
+</script></body></html>

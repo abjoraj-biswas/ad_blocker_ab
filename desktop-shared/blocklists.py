@@ -25,7 +25,7 @@ from hosts_manager import normalize_domain
 
 log = logging.getLogger(__name__)
 
-USER_AGENT = "Snip/1.1 (+personal hosts-file ad blocker)"
+USER_AGENT = "Snip/1.2 (+personal hosts-file ad blocker)"
 TIMEOUT = 30  # seconds per connection attempt
 
 
@@ -40,13 +40,13 @@ class Source:
 SOURCES: list[Source] = [
     Source("stevenblack", "StevenBlack Unified hosts",
            "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
-           "Adware + malware, ~85k domains. A safe, popular default."),
+           "Adware and malware. A safe, popular default."),
     Source("adguard", "AdGuard DNS filter",
            "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt",
-           "AdGuard's DNS-level ad & tracker list, ~200k domains."),
+           "AdGuard’s DNS-level ad and tracker list."),
     Source("oisd_small", "OISD small",
            "https://small.oisd.nl/domainswild2",
-           "Tuned to avoid false positives, ~65k domains."),
+           "Tuned to avoid false positives."),
 ]
 SOURCES_BY_ID = {s.id: s for s in SOURCES}
 

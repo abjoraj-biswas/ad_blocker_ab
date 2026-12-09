@@ -2,7 +2,7 @@
  * Popup logic: reads state from the background worker, renders it, and
  * sends toggle / pause commands back.
  */
-'use strict';
+import { fitNumbers, watchNumbers } from '../lib/fit.js';
 
 const $ = (id) => document.getElementById(id);
 const fmt = new Intl.NumberFormat();
@@ -40,10 +40,11 @@ function render() {
   const pauseBtn = $('pauseBtn');
   pauseBtn.disabled = !host || !enabled;
   pauseBtn.textContent = paused ? 'Resume blocking' : 'Pause on this site';
-  pauseBtn.classList.toggle('resume', paused);
+  pauseBtn.classList.toggle('primary', paused);
 
   $('pageCount').textContent = fmt.format(pageBlocked);
   $('totalCount').textContent = fmt.format(totalBlocked);
+  fitNumbers();
 }
 
 async function refresh() {
@@ -99,4 +100,5 @@ async function init() {
   setInterval(() => refresh().catch(() => {}), 1500);
 }
 
+watchNumbers('.stats-card .stat-num');
 init();

@@ -5,7 +5,8 @@ pystray. The menu is identical on both platforms:
     Protection: ON / OFF   (status, greyed out)
     Enable protection
     Disable protection
-    Open Snip              (default item: left-click on Windows)
+    Open quick panel       (left-click on the icon on Windows)
+    Open Snip
     Quit Snip
 
 The icon is in colour while protection is on and grey while it's off. The
@@ -33,9 +34,12 @@ def grey(img: Image.Image) -> Image.Image:
 
 
 class StatusIcon:
+    DEFAULT = "open"  # what the default menu item does: "open" or "panel"
+
     def __init__(self, *, image_path: Path, is_enabled: Callable[[], bool],
                  on_enable: Callable[[], None], on_disable: Callable[[], None],
-                 on_open: Callable[[], None], on_quit: Callable[[], None]) -> None:
+                 on_open: Callable[[], None], on_panel: Callable[[], None],
+                 on_quit: Callable[[], None]) -> None:
         import pystray  # imported lazily so a missing backend can't break the app
 
         self._pystray = pystray
@@ -51,7 +55,8 @@ class StatusIcon:
             Item("Enable protection", lambda: on_enable(), enabled=lambda _: not self._is_enabled()),
             Item("Disable protection", lambda: on_disable(), enabled=lambda _: self._is_enabled()),
             pystray.Menu.SEPARATOR,
-            Item("Open Snip", lambda: on_open(), default=True),
+            Item("Open quick panel", lambda: on_panel(), default=self.DEFAULT == "panel"),
+            Item("Open Snip", lambda: on_open(), default=self.DEFAULT == "open"),
             Item("Quit Snip", lambda: on_quit()),
         )
         self.icon = pystray.Icon("Snip", self.current_image(), "Snip", menu)

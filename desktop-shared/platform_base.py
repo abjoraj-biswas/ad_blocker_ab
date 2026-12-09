@@ -39,7 +39,7 @@ from pathlib import Path
 import legacy
 
 APP_NAME = "Snip"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.3.0"
 TAGLINE = "Snip: cut out ads and trackers."
 SHARED_DIR = Path(__file__).resolve().parent
 
@@ -82,7 +82,8 @@ class Platform:
     # Shown under "Update blocklists automatically".
     update_hint = "Download fresh lists every 7 days."
     cancelled_message = "The admin prompt was cancelled. Nothing was changed."
-    fallback_font = "Helvetica"
+    fallback_font = "Helvetica"            # if the bundled fonts can't be used (fonts.py)
+    fallback_display_font = "Helvetica"
     mono_font = "Courier"
 
     def __init__(self, app_dir: Path | str | None = None) -> None:
@@ -434,9 +435,43 @@ class Platform:
     def create_tray(self, **callbacks):
         """Return a started tray/menu bar icon object, or None if unsupported.
 
-        callbacks: is_enabled, on_enable, on_disable, on_open, on_quit
+        callbacks: is_enabled, on_enable, on_disable, on_open, on_panel, on_quit
         """
         return None
+
+    smooth_canvas = False  # True where Tk draws its own shapes smoothly (see widgets.py)
+
+    def breathing_halo(self, widget, size: int, ring: int, color: str, loop_ms: int):
+        """The power button's outer halo, animated by the system: an object
+        with place() and remove(), or None to animate it with a timer."""
+        return None
+
+    def app_hidden(self) -> bool:
+        """True if the whole app is hidden in a way Tk doesn't report."""
+        return False
+
+    # ---- quick panel ---------------------------------------------------------
+    def style_panel(self, win):
+        """Remove the title bar (before the first show). Returns the colour to
+        draw behind the card's rounded corners where focus_panel() cuts the
+        window to that shape, or None for a plain rectangular window."""
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        return None
+
+    def panel_position(self, app, width: int, height: int) -> tuple[int, int]:
+        return app.winfo_screenwidth() - width - 12, 36
+
+    def focus_panel(self, win) -> None:
+        """Called each time the panel has been shown."""
+        win.focus_force()
+
+    def panel_has_focus(self, win) -> bool:
+        try:
+            f = win.focus_displayof()
+        except KeyError:  # a native dialog has it
+            return True
+        return f is not None and f.winfo_toplevel() is win
 
     def friendly_error(self, exc: BaseException) -> tuple[str, str] | None:
         """Platform-specific (title, message) for an error, or None."""

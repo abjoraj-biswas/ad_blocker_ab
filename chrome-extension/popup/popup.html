@@ -16,7 +16,7 @@
           <path d="M5 20V12M12 20V5M19 20v-5"/>
         </svg>
       </a>
-      <span class="name">Snip</span>
+      <span class="wordmark">Snip</span>
       <a class="round-btn" id="openOptions" href="#" title="Settings" aria-label="Open settings">
         <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
              stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -47,26 +47,26 @@
       </button>
     </div>
 
-    <h1 class="status" id="statusText">Protected</h1>
+    <h1 class="status title" id="statusText">Protected</h1>
 
     <div class="site-pill">
       <span class="dot" aria-hidden="true"></span>
       <span class="host" id="hostName">–</span>
     </div>
 
-    <section class="stats-card" aria-label="Blocked ads and trackers">
-      <div class="stat-half">
+    <section class="stats-card card split" aria-label="Blocked ads and trackers">
+      <div class="split-part">
         <span class="stat-num" id="pageCount">0</span>
         <span class="stat-label">This page</span>
       </div>
       <span class="divider" aria-hidden="true"></span>
-      <div class="stat-half">
+      <div class="split-part">
         <span class="stat-num" id="totalCount">0</span>
         <span class="stat-label">All time</span>
       </div>
     </section>
 
-    <button class="pause-btn" id="pauseBtn" type="button">Pause on this site</button>
+    <button class="btn block" id="pauseBtn" type="button">Pause on this site</button>
 
     <p class="hint" id="hint" hidden></p>
 
@@ -74,6 +74,6 @@
       <a class="text-link" href="#" id="optionsLink">Allowlist and rules</a>
     </footer>
   </main>
-  <script src="popup.js"></script>
+  <script type="module" src="popup.js"></script>
 </body>
 </html>

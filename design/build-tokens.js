@@ -25,19 +25,23 @@ function css() {
   const vars = (scheme) =>
     Object.entries(t.color[scheme]).map(([k, v]) => `  --c-${kebab(k)}: ${v};`).join('\n');
   const scalars = [
-    `  --font: "${t.font.family}", ${t.font.fallback};`,
+    `  --font-display: "${t.font.display}", ${t.font.fallback};`,
+    `  --font-body: "${t.font.body}", ${t.font.fallback};`,
+    '  --font: var(--font-body);',
     ...Object.entries(t.font.size).map(([k, v]) => `  --fs-${k}: ${v}px;`),
     ...Object.entries(t.font.weight).map(([k, v]) => `  --fw-${k}: ${v};`),
-    `  --label-tracking: ${t.font.labelTracking}px;`,
+    ...Object.entries(t.font.tracking).map(([k, v]) => `  --tracking-${k}: ${v}em;`),
     ...Object.entries(t.space).map(([k, v]) => `  --s-${k}: ${v}px;`),
     ...Object.entries(t.radius).map(([k, v]) => `  --r-${k}: ${v}px;`),
     ...Object.entries(t.size).map(([k, v]) => `  --size-${kebab(k)}: ${v}px;`),
     `  --motion-fast: ${t.motion.fast}ms;`,
+    ...Object.entries(t.extension).filter(([k]) => k !== '$comment').map(([k, v]) =>
+      (k.endsWith('Ms') ? `  --x-${kebab(k.slice(0, -2))}: ${v}ms;` : `  --x-${kebab(k)}: ${v}px;`)),
   ].join('\n');
-  const faces = Object.entries(t.font.files).map(([w, file]) => `@font-face {
-  font-family: "${t.font.family}";
-  src: url("../fonts/${file}") format("truetype");
-  font-weight: ${{ regular: 400, medium: 500, bold: 700 }[w]};
+  const faces = Object.entries(t.font.files.extension).map(([role, f]) => `@font-face {
+  font-family: "${t.font[role]}";
+  src: url("../fonts/${f.file}") format("truetype");
+  font-weight: ${f.weights};
   font-style: normal;
   font-display: swap;
 }`).join('\n');
@@ -77,11 +81,14 @@ the appearance mode automatically.
 ${colors}
 
 # Typography
-FONT_FAMILY = "${t.font.family}"
-FONT_FILES = ${JSON.stringify(Object.values(t.font.files))}
-${dict('FONT_SIZE', Object.fromEntries(Object.entries(t.font.size).map(([k, v]) => [k, v])))}
-FONT_BOLD = {${Object.entries(t.font.weight).map(([k, v]) => `"${k}": ${v >= 600 ? 'True' : 'False'}`).join(', ')}}
-LABEL_TRACKING = ${t.font.labelTracking}
+FONT_DISPLAY = "${t.font.display}"
+FONT_BODY = "${t.font.body}"
+FONT_FILES = {  # weight -> file
+${Object.entries(t.font.files.desktop).map(([role, files]) =>
+    `    "${role}": {${Object.entries(files).map(([w, f]) => `${w}: "${f}"`).join(', ')}},`).join('\n')}
+}
+${dict('FONT_SIZE', t.font.size)}
+${dict('FONT_WEIGHT', t.font.weight)}
 
 # Spacing, radius, sizes (px)
 SPACE = {${Object.entries(t.space).map(([k, v]) => `${k}: ${v}`).join(', ')}}
@@ -89,6 +96,11 @@ ${dict('RADIUS', Object.fromEntries(Object.entries(t.radius).map(([k, v]) => [k,
 CONTROL_HEIGHT = ${t.size.control}
 TOGGLE_WIDTH = ${t.size.toggleWidth}
 TOGGLE_HEIGHT = ${t.size.toggleHeight}
+
+# Desktop app only
+APP = {
+${Object.entries(t.desktop).filter(([k]) => k !== '$comment').map(([k, v]) => `    "${snake(k).toLowerCase()}": ${v},`).join('\n')}
+}
 `;
 }
 

@@ -1,0 +1,91 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../chrome-extension/styles/tokens.css">
+<style>
+*{box-sizing:border-box;margin:0}
+body{font-family:var(--font);background:#777;color:var(--c-ink);-webkit-font-smoothing:antialiased}
+.win{width:920px;height:640px;display:grid;grid-template-columns:220px 1fr;background:var(--c-bg);border-radius:12px;overflow:hidden;border:1px solid var(--c-line)}
+.side{background:var(--c-surface);border-right:1px solid var(--c-line);padding:20px 14px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:10px;padding:6px 10px 22px;font-weight:700;font-size:17px}
+.brand svg{width:26px;height:26px;color:var(--c-signal)}
+.nav a{display:flex;align-items:center;gap:12px;height:40px;padding:0 14px;border-radius:999px;color:var(--c-ink-muted);font-weight:500;font-size:14px;text-decoration:none;margin-bottom:4px}
+.nav a.on{background:var(--c-signal-soft);color:var(--c-signal-ink)}
+.nav svg,.icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.sfoot{margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:8px;font-size:12px;color:var(--c-ink-muted)}
+.spill{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:500;background:var(--c-signal-soft);color:var(--c-signal-ink)}
+.off .spill{background:var(--c-surface-hover);color:var(--c-ink-muted)}
+.spill:before,.pill:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.main{display:flex;flex-direction:column;align-items:center;padding:34px 40px 24px;position:relative}
+.power{position:relative;width:230px;height:230px;display:grid;place-items:center;margin-bottom:6px}
+.halo{position:absolute;border-radius:50%;background:var(--c-signal-soft)}
+.h1{inset:0;opacity:.55}.h2{inset:15px;opacity:.9}
+.disc{position:relative;width:168px;height:168px;border-radius:50%;background:var(--c-signal);display:grid;place-items:center;color:#fff;box-shadow:0 14px 40px -12px rgba(238,75,43,.6)}
+.disc svg{width:64px;height:64px}
+.off .halo{display:none}.off .disc{background:var(--c-surface-hover);border:1px solid var(--c-line);color:var(--c-ink-muted);box-shadow:none}
+.title{font-size:28px;font-weight:700;letter-spacing:-.4px}
+.off .title{color:var(--c-ink-muted)}
+.pill{display:inline-flex;align-items:center;gap:8px;margin-top:8px;padding:6px 14px;border-radius:999px;background:var(--c-surface);border:1px solid var(--c-line);font-size:13px;color:var(--c-ink-muted)}
+.pill:before{background:var(--c-signal)}.off .pill:before{background:var(--c-line-strong)}
+.stats{margin-top:26px;width:100%;max-width:560px;display:grid;grid-template-columns:1fr 1px 1fr 1px 1fr;align-items:center;padding:22px 0;border-radius:24px;background:var(--c-surface);border:1px solid var(--c-line)}
+.st{display:flex;flex-direction:column;align-items:center;gap:6px}
+.dv{height:44px;background:var(--c-line)}
+.num{font-size:32px;font-weight:700;letter-spacing:-.6px;line-height:1;font-variant-numeric:tabular-nums}
+.num.sig{color:var(--c-signal)}.off .num.sig{color:var(--c-ink)}
+.lbl{font-size:11px;font-weight:500;letter-spacing:1.2px;text-transform:uppercase;color:var(--c-ink-muted)}
+.btns{display:flex;gap:12px;margin-top:20px}
+.btn{height:44px;min-width:180px;padding:0 22px;border-radius:999px;border:1px solid var(--c-line-strong);display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:500;font-size:14px;color:var(--c-ink)}
+.btn.pri{background:var(--c-signal-strong);border-color:transparent;color:#fff}
+/* page */
+.page{align-items:stretch}
+.ph{font-size:24px;font-weight:700;letter-spacing:-.3px}.pd{font-size:14px;color:var(--c-ink-muted);margin:4px 0 20px}
+.row{display:flex;align-items:center;gap:14px;padding:16px 20px;border-radius:20px;background:var(--c-surface);border:1px solid var(--c-line);margin-bottom:10px}
+.row .t{font-weight:600;font-size:14px}.row .d{font-size:12px;color:var(--c-ink-muted);margin-top:2px}
+.row .grow{flex:1}
+.cnt{font-size:12px;padding:4px 10px;border-radius:999px;background:var(--c-surface-hover);color:var(--c-ink-muted);font-variant-numeric:tabular-nums}
+.tg{width:48px;height:28px;border-radius:999px;background:var(--c-line-strong);position:relative;flex:none}
+.tg:after{content:"";position:absolute;top:4px;left:4px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.tg.on{background:var(--c-signal)}.tg.on:after{left:24px}
+.prog{margin-top:auto;width:100%}
+.bar{height:6px;border-radius:999px;background:var(--c-line);overflow:hidden}.bar i{display:block;height:100%;width:62%;background:var(--c-signal);border-radius:999px}
+.pt{font-size:12px;color:var(--c-ink-muted);margin-top:8px}
+/* quick panel */
+.qp{width:320px;border-radius:16px;background:var(--c-bg);border:1px solid var(--c-line);padding:16px 20px 20px;display:flex;flex-direction:column;align-items:center;text-align:center;box-shadow:0 20px 50px -15px rgba(0,0,0,.5)}
+.qtop{display:grid;grid-template-columns:28px 1fr 28px;width:100%;align-items:center;font-weight:700;font-size:15px;color:var(--c-ink-muted)}
+.qtop b{color:var(--c-ink)}
+.qp .power{width:160px;height:160px;margin:14px 0 4px}.qp .h2{inset:10px}
+.qp .disc{width:120px;height:120px}.qp .disc svg{width:48px;height:48px}
+.qp .title{font-size:22px}
+.qp .stats{grid-template-columns:1fr 1px 1fr;margin-top:16px;padding:16px 0;border-radius:20px}
+.qp .num{font-size:28px}
+.qp .link{margin-top:14px;font-size:12px;color:var(--c-ink-muted)}
+.scene{display:flex;gap:24px;align-items:flex-start;padding:24px}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<clipPath id="cA"><polygon points="-512,-562.9 1536,1485.1 1536,-1000"/></clipPath>
+<clipPath id="cB"><polygon points="-512,-461.1 1536,1586.9 -1000,2000"/></clipPath>
+<symbol id="mark" viewBox="180 180 664 664"><g fill="currentColor"><g transform="translate(20,20)"><circle cx="512" cy="512" r="300" clip-path="url(#cA)"/></g><g transform="translate(-20,-20)"><circle cx="512" cy="512" r="300" clip-path="url(#cB)"/></g></g></symbol>
+</defs></svg>
+<div class="scene" id="scene"></div>
+<script>
+const P=new URLSearchParams(location.search), view=P.get('v')||'dash', off=P.get('off')==='1';
+const M='<svg><use href="#mark"/></svg>';
+const I={dash:'<circle cx="12" cy="12" r="8"/><path d="M12 7v5"/>',stats:'<path d="M6 19v-6M12 19V5M18 19v-9"/>',lists:'<path d="M12 4l8 4-8 4-8-4 8-4z"/><path d="M4 12l8 4 8-4M4 16l8 4 8-4"/>',custom:'<circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/>',set:'<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'};
+const nav=(a)=>[['dash','Dashboard'],['stats','Statistics'],['lists','Blocklists'],['custom','Custom'],['set','Settings']].map(([k,n])=>`<a class="${k===a?'on':''}"><svg viewBox="0 0 24 24">${I[k]}</svg>${n}</a>`).join('');
+const side=(a)=>`<aside class="side"><div class="brand">${M}Snip</div><nav class="nav">${nav(a)}</nav><div class="sfoot"><span class="spill">${off?'Off':'Protected'}</span>Version 1.2</div></aside>`;
+const dash=`<main class="main"><div class="power"><span class="halo h1"></span><span class="halo h2"></span><span class="disc">${M}</span></div>
+<div class="title">${off?'Protection off':'Protected'}</div><div class="pill">${off?'Turn it on to block ads everywhere':'Every browser and app on this Mac'}</div>
+<div class="stats"><div class="st"><span class="num sig">${off?'0':'2,418'}</span><span class="lbl">Blocked today</span></div><span class="dv"></span>
+<div class="st"><span class="num">142,817</span><span class="lbl">Domains blocked</span></div><span class="dv"></span>
+<div class="st"><span class="num">3 h ago</span><span class="lbl">Last update</span></div></div>
+<div class="btns"><span class="btn"><svg class="icon" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4"/></svg>Update blocklists</span><span class="btn"><svg class="icon" viewBox="0 0 24 24">${I.stats}</svg>Statistics</span></div></main>`;
+const lists=`<main class="main page"><div class="ph">Blocklists</div><div class="pd">Public lists of ad, tracker and malware domains, merged and de-duplicated.</div>
+${[['StevenBlack Unified hosts','Adware and malware. A safe, popular default.','85,412',1],['AdGuard DNS filter','AdGuard’s DNS-level ad and tracker list.','52,960',1],['OISD small','Tuned to avoid false positives.','64,880',0]].map(([t,d,c,o])=>`<div class="row"><div class="grow"><div class="t">${t}</div><div class="d">${d}</div></div><span class="cnt">${c}</span><span class="tg ${o?'on':''}"></span></div>`).join('')}
+<div style="display:flex;justify-content:center;margin-top:10px"><span class="btn pri">Update now</span></div>
+<div class="prog"><div class="bar"><i></i></div><div class="pt">Downloading AdGuard DNS filter…</div></div></main>`;
+const qp=`<div class="qp"><div class="qtop"><svg class="icon" viewBox="0 0 24 24">${I.stats}</svg><b>Snip</b><svg class="icon" viewBox="0 0 24 24">${I.set}</svg></div>
+<div class="power"><span class="halo h1"></span><span class="halo h2"></span><span class="disc">${M}</span></div>
+<div class="title">${off?'Protection off':'Protected'}</div><div class="pill">${off?'Ads are not blocked':'This Mac'}</div>
+<div class="stats"><div class="st"><span class="num sig">${off?'0':'2,418'}</span><span class="lbl">Today</span></div><span class="dv"></span><div class="st"><span class="num">312,904</span><span class="lbl">All time</span></div></div>
+<div class="link">Open Snip</div></div>`;
+document.getElementById('scene').innerHTML = view==='qp' ? `<div class="${off?'off':''}">${qp}</div>` :
+ `<div class="win ${off?'off':''}">${side(view==='lists'?'lists':'dash')}${view==='lists'?lists:dash}</div>`;
+</script></body></html>

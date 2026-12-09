@@ -11,8 +11,11 @@ from typing import Callable
 import customtkinter as ctk
 
 import fonts
+import render
 import stats as stats_mod
 import theme as T
+import widgets as W
+from widgets import Card, PillButton, WrapLabel, display_font, font
 
 # The domain list has its own switch: per-domain detail exists for 90 days,
 # and for everything older there are the lifetime per-domain counts.
@@ -66,72 +69,72 @@ def axis_label(start: datetime, bucket: str) -> str:
     return bucket_label(start, bucket).replace("week of ", "")
 
 
-def _c(pair) -> str:
-    """A (light, dark) colour for plain Tk widgets."""
-    return pair[1] if ctk.get_appearance_mode() == "Dark" else pair[0]
-
-
 # ---------------------------------------------------------------------------
 # Bar chart (stacked: DNS filter + Chrome)
 # ---------------------------------------------------------------------------
 
-class BarChart(tk.Canvas):
-    HEIGHT = 190
-    PAD_L, PAD_R, PAD_T, PAD_B = 44, 8, 10, 24
+class BarChart(W.Drawn):
+    PAD_L, PAD_R, PAD_T, PAD_B = 40, 0, 10, 24
 
-    def __init__(self, master, on_hover: Callable[[str], None], font_family: str):
-        super().__init__(master, height=self.HEIGHT, highlightthickness=0, bd=0)
+    def __init__(self, master, on_hover: Callable[[str], None]):
+        super().__init__(master, 200, 200)
         self.on_hover = on_hover
-        self.family = font_family
         self.bucket = "day"
         self.rows: list[tuple[datetime, int, int]] = []
         self._bars: list[tuple[float, float]] = []
-        self.bind("<Configure>", lambda e: self.draw())
-        self.bind("<Motion>", self._motion)
-        self.bind("<Leave>", lambda e: self.on_hover(""))
+        self._canvas.bind("<Motion>", self._motion)
+        self._canvas.bind("<Leave>", lambda e: self.on_hover(""))
+        self._start()
 
     def set_data(self, bucket: str, rows) -> None:
-        self.bucket, self.rows = bucket, rows
-        self.draw()
+        if (bucket, rows) != (self.bucket, self.rows):
+            self.bucket, self.rows = bucket, rows
+            self._draw()
 
-    def draw(self) -> None:
-        self.delete("all")
-        self.configure(bg=_c(T.SURFACE))
-        w, h = self.winfo_width(), self.HEIGHT
+    def paint(self, c, w, h) -> None:
         if w < 50 or not self.rows:
             return
-        top = max((a + b for _, a, b in self.rows), default=0)
-        scale_max = max(top, 4)
-        x0, x1 = self.PAD_L, w - self.PAD_R
-        y0, y1 = self.PAD_T, h - self.PAD_B
-        small = (self.family, 10)
+        line, ink = self.color(T.LINE), self.color(T.INK_MUTED)
+        small = self.tkfont(T.APP["font_stat_label"])
+        scale_max = max(4, max(a + b for _, a, b in self.rows))
+        x0, x1 = self.px(self.PAD_L), w - self.px(self.PAD_R)
+        y0, y1 = self.px(self.PAD_T), h - self.px(self.PAD_B)
         for frac in (0, 0.5, 1):  # grid lines with values
-            y = y1 - (y1 - y0) * frac
-            self.create_line(x0, y, x1, y, fill=_c(T.LINE))
-            self.create_text(x0 - 6, y, text=compact(int(scale_max * frac)), anchor="e",
-                             fill=_c(T.INK_MUTED), font=small)
+            y = round(y1 - (y1 - y0) * frac)
+            c.create_rectangle(x0, y, x1, y + self.px(1), fill=line, width=0)
+            c.create_text(x0 - self.px(8), y, text=compact(int(scale_max * frac)), anchor="e", fill=ink, font=small)
         n = len(self.rows)
         slot = (x1 - x0) / n
-        gap = min(4, slot * 0.25)
+        bar = max(2, min(self.px(44), round(slot * 0.68)))
         self._bars = []
         for i, (_start, dns, chrome) in enumerate(self.rows):
-            bx0, bx1 = x0 + i * slot + gap / 2, x0 + (i + 1) * slot - gap / 2
-            self._bars.append((bx0 - gap / 2, bx1 + gap / 2))
-            yd = y1 - (y1 - y0) * dns / scale_max
-            yc = yd - (y1 - y0) * chrome / scale_max
-            if dns:
-                self.create_rectangle(bx0, yd, bx1, y1, fill=_c(T.SIGNAL), width=0)
-            if chrome:
-                self.create_rectangle(bx0, yc, bx1, yd, fill=_c(T.SIGNAL_INK), width=0)
+            self._bars.append((x0 + i * slot, x0 + (i + 1) * slot))
+            x = round(x0 + (i + 0.5) * slot - bar / 2)
+            yd = round(y1 - (y1 - y0) * dns / scale_max)
+            yc = round(yd - (y1 - y0) * chrome / scale_max)
+            if dns + chrome and yc > y1 - 2:
+                yc = y1 - 2  # a tiny count is still visible
+            parts = [p for p in ((yd, y1, T.SIGNAL), (yc, min(yd, y1), T.SIGNAL_INK)) if p[1] > p[0]]
+            for k, (top, bottom, pair) in enumerate(parts):
+                self._bar(c, x, top, x + bar, bottom, self.color(pair), rounded=k == len(parts) - 1)
         for i in sorted({0, n // 2, n - 1}):  # first, middle and last labels
             cx = x0 + (i + 0.5) * slot
-            anchor = "w" if i == 0 else ("e" if i == n - 1 else "center")
-            if anchor == "w":
-                cx = x0
-            elif anchor == "e":
-                cx = x1
-            self.create_text(cx, y1 + 12, text=axis_label(self.rows[i][0], self.bucket),
-                             anchor=anchor, fill=_c(T.INK_MUTED), font=small)
+            text = axis_label(self.rows[i][0], self.bucket)
+            half = self.measure(text, small) / 2
+            c.create_text(min(max(cx, x0 + half), x1 - half), y1 + self.px(14), text=text, fill=ink, font=small)
+
+    def _bar(self, c, x0, y0, x1, y1, color, rounded: bool) -> None:
+        if rounded:
+            width = x1 - x0
+            r = min(self.px(6), width // 2, y1 - y0)
+            if r >= 1:
+                if fonts.SHAPES:
+                    W.round_rect(c, x0, y0, x1, y0 + 2 * r, r, color)
+                else:
+                    W.picture(c, x0, y0, ("bar", width, r, color), lambda: render.bar_top(width, r, color))
+                y0 += r
+        if y1 > y0:
+            c.create_rectangle(x0, y0, x1, y1, fill=color, width=0)
 
     def _motion(self, event) -> None:
         for (a, b), (start, dns, chrome) in zip(self._bars, self.rows):
@@ -152,98 +155,81 @@ class StatisticsPage:
     """Builds the Statistics page into `page` (a scrollable frame)."""
 
     def __init__(self, app, page) -> None:
-        from ui import Card, font, section_label, heading  # avoid an import cycle
+        from ui import heading  # avoid an import cycle
         self.app, self.ctrl, self.P = app, app.ctrl, app.P
         self.period = "7 days"
         self.domain_period = "All time"
-        S = T.SPACE
 
         heading(page, "Statistics",
-                f"Kept for the lifetime of the app, only on {self.P.device_name}. "
-                "Nothing is ever uploaded.")
+                f"Kept for the lifetime of the app, only on {self.P.device_name}. Nothing is ever uploaded.")
 
-        # ---- Lifetime card -------------------------------------------------
+        # ---- Lifetime card: one big centred number --------------------------
         life = Card(page)
         life.pack(fill="x")
-        section_label(life, "Lifetime").pack(fill="x", padx=S[5], pady=(S[4], 0))
-        row = ctk.CTkFrame(life, fg_color="transparent")
-        row.pack(fill="x", padx=S[5])
-        self.total = ctk.CTkLabel(row, text="0", font=font(44, "bold"), text_color=T.SIGNAL, anchor="w")
-        self.total.pack(side="left")
-        self.total_caption = ctk.CTkLabel(row, text="", font=font(T.FONT_SIZE["body"]),
-                                          text_color=T.INK_MUTED, anchor="w", justify="left")
-        self.total_caption.pack(side="left", padx=S[3], pady=(S[3], 0))
+        W.TrackedLabel(life, "Ads and trackers blocked").pack(pady=(24, 0))
+        self.total = ctk.CTkLabel(life, text="0", font=display_font(T.APP["font_total"], "hero"), text_color=T.SIGNAL,
+                                  height=62)
+        self.total.pack()
+        self.total_caption = WrapLabel(life, size=T.FONT_SIZE["body"], anchor="center")
+        self.total_caption.pack(fill="x", padx=20)
+        W.Divider(life).pack(fill="x", padx=20, pady=(20, 0))
         minis = ctk.CTkFrame(life, fg_color="transparent")
-        minis.pack(fill="x", padx=S[5], pady=(S[2], S[1]))
+        minis.pack(fill="x", padx=20, pady=(16, 0))
         self.mini = {}
         for i, key in enumerate(("Protected time", "Days used", "Blocklist updates")):
-            minis.grid_columnconfigure(i, weight=1, uniform="m")
-            box = ctk.CTkFrame(minis, fg_color="transparent")
-            box.grid(row=0, column=i, sticky="w")
-            ctk.CTkLabel(box, text=key, font=font(T.FONT_SIZE["small"]), text_color=T.INK_MUTED,
-                         anchor="w").pack(fill="x")
-            self.mini[key] = ctk.CTkLabel(box, text="–", font=font(T.FONT_SIZE["title"], "bold"),
-                                          text_color=T.INK, anchor="w")
-            self.mini[key].pack(fill="x")
-        self.sources = ctk.CTkLabel(life, text="", font=font(T.FONT_SIZE["small"]),
-                                    text_color=T.INK_MUTED, anchor="w", justify="left", wraplength=560)
-        self.sources.pack(fill="x", padx=S[5], pady=(S[2], S[4]))
+            minis.grid_columnconfigure(2 * i, weight=1, uniform="m")
+            if i:
+                W.Divider(minis, 1, 40).grid(row=0, column=2 * i - 1, rowspan=2)
+            self.mini[key] = ctk.CTkLabel(minis, text="–", font=display_font(T.FONT_SIZE["title"]),
+                                          text_color=T.INK, height=26)
+            self.mini[key].grid(row=0, column=2 * i)
+            ctk.CTkLabel(minis, text=key, font=font(T.FONT_SIZE["small"]), text_color=T.INK_MUTED,
+                         height=16).grid(row=1, column=2 * i, pady=(2, 0))
+        self.sources = WrapLabel(life, anchor="center")
+        self.sources.pack(fill="x", padx=20, pady=(16, 20))
 
         # ---- Period chart ---------------------------------------------------
         chart_card = Card(page)
-        chart_card.pack(fill="x", pady=S[4])
-        head = ctk.CTkFrame(chart_card, fg_color="transparent")
-        head.pack(fill="x", padx=S[5], pady=(S[4], 0))
-        self.period_seg = self._segmented(head, list(stats_mod.PERIODS), self._on_period)
+        chart_card.pack(fill="x", pady=14)
+        self.period_seg = W.Segmented(chart_card, list(stats_mod.PERIODS), self._on_period)
         self.period_seg.set(self.period)
-        self.period_seg.pack(side="left")
-        self.period_total = ctk.CTkLabel(chart_card, text="", font=font(T.FONT_SIZE["body"], "bold"),
-                                         text_color=T.INK, anchor="w")
-        self.period_total.pack(fill="x", padx=S[5], pady=(S[3], 0))
-        self.chart = BarChart(chart_card, on_hover=self._hover, font_family=fonts.FAMILY)
-        self.chart.pack(fill="x", padx=S[4], pady=(S[2], 0))
+        self.period_seg.pack(pady=(20, 0))
+        self.period_total = WrapLabel(chart_card, size=T.FONT_SIZE["body"], text_color=T.INK, anchor="center",
+                                      weight="medium")
+        self.period_total.pack(fill="x", padx=20, pady=(14, 8))
+        self.chart = BarChart(chart_card, on_hover=self._hover)
+        self.chart.pack(fill="x", padx=20)
+        self.hover = ctk.CTkLabel(chart_card, text="", text_color=T.INK, font=font(T.FONT_SIZE["small"]), height=16)
+        self.hover.pack(fill="x", padx=20, pady=(8, 0))
         legend = ctk.CTkFrame(chart_card, fg_color="transparent")
-        legend.pack(fill="x", padx=S[5], pady=(S[1], S[4]))
+        legend.pack(pady=(8, 20))
         for text, color in (("DNS filter (every app)", T.SIGNAL), ("Chrome extension", T.SIGNAL_INK)):
-            ctk.CTkLabel(legend, text="■", text_color=color, font=font(14)).pack(side="left")
-            ctk.CTkLabel(legend, text=text, text_color=T.INK_MUTED,
-                         font=font(T.FONT_SIZE["small"])).pack(side="left", padx=(2, S[4]))
-        self.hover = ctk.CTkLabel(legend, text="", text_color=T.INK, font=font(T.FONT_SIZE["small"]),
-                                  anchor="e")
-        self.hover.pack(side="right")
+            key = W.Pill(legend, height=16, pad=10, size=T.FONT_SIZE["small"], gap=6)
+            key.set(text, dot=color)
+            key.pack(side="left")
 
         # ---- Top domains ------------------------------------------------------
         dom = Card(page)
         dom.pack(fill="x")
-        head = ctk.CTkFrame(dom, fg_color="transparent")
-        head.pack(fill="x", padx=S[5], pady=(S[4], S[2]))
-        section_label(head, "Top blocked domains").pack(side="left")
-        self.domain_seg = self._segmented(head, list(DOMAIN_PERIODS), self._on_domain_period)
+        ctk.CTkLabel(dom, text="Top blocked domains", font=font(14, "bold"), text_color=T.INK,
+                     height=18).pack(pady=(20, 12))
+        self.domain_seg = W.Segmented(dom, list(DOMAIN_PERIODS), self._on_domain_period)
         self.domain_seg.set(self.domain_period)
-        self.domain_seg.pack(side="right")
+        self.domain_seg.pack(pady=(0, 12))
         self.domain_rows = []
         for _ in range(10):
             r = ctk.CTkFrame(dom, fg_color="transparent", height=26)
+            count = ctk.CTkLabel(r, text="", font=font(T.FONT_SIZE["small"], "bold"),
+                                 text_color=T.INK, anchor="e", width=70)
+            count.pack(side="right")
+            bar = W.ProgressBar(r, width=140)
+            bar.pack(side="right", padx=12)
             name = ctk.CTkLabel(r, text="", font=ctk.CTkFont(family=self.P.mono_font, size=12),
                                 text_color=T.INK, anchor="w")
             name.pack(side="left")
-            count = ctk.CTkLabel(r, text="", font=font(T.FONT_SIZE["small"], "bold"),
-                                 text_color=T.INK, anchor="e", width=80)
-            count.pack(side="right")
-            bar = ctk.CTkProgressBar(r, width=140, height=6, progress_color=T.SIGNAL, fg_color=T.LINE)
-            bar.pack(side="right", padx=S[3])
             self.domain_rows.append((r, name, count, bar))
-        self.domain_empty = ctk.CTkLabel(dom, text="", text_color=T.INK_MUTED, font=font(12),
-                                         anchor="w", justify="left", wraplength=560)
-        self.domain_empty.pack(fill="x", padx=S[5], pady=(0, S[4]))
-
-    def _segmented(self, master, values, command):
-        from ui import font
-        return ctk.CTkSegmentedButton(
-            master, values=values, command=command, font=font(T.FONT_SIZE["small"], "bold"),
-            height=30, corner_radius=T.RADIUS["sm"], fg_color=T.SURFACE_HOVER,
-            unselected_color=T.SURFACE_HOVER, unselected_hover_color=T.LINE,
-            selected_color=T.SIGNAL_STRONG, selected_hover_color=T.SIGNAL_HOVER, text_color=T.INK)
+        self.domain_empty = WrapLabel(dom, anchor="center")
+        self.domain_empty.pack(fill="x", padx=20, pady=(0, 16))
 
     def _hover(self, text: str) -> None:
         self.hover.configure(text=text)
@@ -266,7 +252,7 @@ class StatisticsPage:
             return
         life = db.lifetime()
         self.total.configure(text=f"{life['total_blocked']:,}")
-        self.total_caption.configure(text=f"ads and trackers blocked\n{format_since(life['first_use'])}")
+        self.total_caption.configure(text=format_since(life["first_use"]))
         self.mini["Protected time"].configure(text=format_duration(life["protected_seconds"]))
         self.mini["Days used"].configure(text=f"{life['days_used']:,}")
         self.mini["Blocklist updates"].configure(text=f"{life['blocklist_updates']:,}")
@@ -291,13 +277,10 @@ class StatisticsPage:
                 name.configure(text=d)
                 count.configure(text=f"{n:,}")
                 bar.set(n / biggest)
-                r.pack(fill="x", padx=T.SPACE[5], pady=1, before=self.domain_empty)
+                r.pack(fill="x", padx=20, pady=1, before=self.domain_empty)
             else:
                 r.pack_forget()
         self.domain_empty.configure(text="" if top else "Nothing blocked in this period yet.")
-
-    def redraw(self) -> None:
-        self.chart.draw()
 
 
 # ---------------------------------------------------------------------------
@@ -308,7 +291,6 @@ class ResetDialog(ctk.CTkToplevel):
     """Shows what will be erased; the button only works after typing RESET."""
 
     def __init__(self, master, lifetime: dict, on_confirm: Callable[[], None]):
-        from ui import font, primary_button, secondary_button
         super().__init__(master, fg_color=T.BG)
         self.title("Reset all statistics?")
         self.resizable(False, False)
@@ -325,16 +307,14 @@ class ResetDialog(ctk.CTkToplevel):
                "Type RESET to confirm.")
         ctk.CTkLabel(self, text=msg, font=font(T.FONT_SIZE["body"]), text_color=T.INK, anchor="w",
                      justify="left", wraplength=420).pack(fill="x", padx=S[5])
-        self.entry = ctk.CTkEntry(self, placeholder_text="RESET", height=T.CONTROL_HEIGHT,
-                                  fg_color=T.SURFACE, border_color=T.LINE_STRONG, text_color=T.INK,
-                                  font=font(T.FONT_SIZE["body"]))
+        self.entry = W.EntryCard(self, "RESET")
         self.entry.pack(fill="x", padx=S[5], pady=S[4])
-        self.entry.bind("<KeyRelease>", lambda e: self._check())
+        self.entry.entry.bind("<KeyRelease>", lambda e: self._check())
         row = ctk.CTkFrame(self, fg_color="transparent")
-        row.pack(fill="x", padx=S[5], pady=(0, S[5]))
-        self.erase = primary_button(row, "Erase statistics", self._confirm, width=150, state="disabled")
-        self.erase.pack(side="right")
-        secondary_button(row, "Cancel", self.destroy, width=100).pack(side="right", padx=S[2])
+        row.pack(pady=(0, S[5]))
+        PillButton(row, "Cancel", self.destroy, width=150).pack(side="left", padx=(0, S[3]))
+        self.erase = PillButton(row, "Erase statistics", self._confirm, kind="primary", width=150, state="disabled")
+        self.erase.pack(side="left")
         self.after(50, self._grab)
 
     def _grab(self):
