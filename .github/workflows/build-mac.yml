@@ -2,15 +2,20 @@ name: Build macOS app
 
 on:
   push:
+    branches: ["**"]   # tags are built by release.yml
   workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-latest   # Apple Silicon
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"   # the setup-python build includes Tk
 
@@ -18,13 +23,17 @@ jobs:
         working-directory: desktop-mac
         run: PYTHON=python ./build.sh
 
-      - name: Zip the app
-        working-directory: desktop-mac/dist
-        # ditto keeps the bundle's symlinks, permissions and signature intact
-        run: ditto -c -k --keepParent Snip.app Snip-mac.zip
+      - name: Check and zip the app
+        run: |
+          version=$(node scripts/bump-version.mjs --check)
+          app=desktop-mac/dist/Snip.app
+          codesign --verify --deep --strict "$app"
+          test "$("$app/Contents/MacOS/Snip" --version)" = "Snip $version"
+          # ditto keeps the bundle's symlinks, permissions and signature intact
+          ditto -c -k --keepParent "$app" "Snip-macOS-v$version.zip"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: Snip-mac
-          path: desktop-mac/dist/Snip-mac.zip
+          name: Snip-macOS
+          path: Snip-macOS-v*.zip
           if-no-files-found: error

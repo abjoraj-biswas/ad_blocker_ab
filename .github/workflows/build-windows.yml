@@ -2,7 +2,12 @@ name: Build Windows app
 
 on:
   push:
+    branches: ["**"]   # tags are built by release.yml
   workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -11,9 +16,9 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -58,8 +63,17 @@ jobs:
           & $iscc installer\Snip.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
 
-      - uses: actions/upload-artifact@v4
+      - name: Portable zip
+        run: |
+          $version = node scripts/bump-version.mjs --check
+          if ($LASTEXITCODE -ne 0) { throw "The version numbers differ" }
+          if (-not (Test-Path "desktop-windows\installer\Output\Snip-Setup-v$version.exe")) { throw "No installer for $version" }
+          Compress-Archive -Path desktop-windows\dist\Snip -DestinationPath "desktop-windows\installer\Output\Snip-Windows-portable-v$version.zip"
+
+      - uses: actions/upload-artifact@v7
         with:
-          name: Snip-Setup
-          path: desktop-windows/installer/Output/Snip-Setup.exe
+          name: Snip-Windows
+          path: |
+            desktop-windows/installer/Output/Snip-Setup-v*.exe
+            desktop-windows/installer/Output/Snip-Windows-portable-v*.zip
           if-no-files-found: error

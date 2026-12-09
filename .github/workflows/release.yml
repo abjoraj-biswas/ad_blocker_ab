@@ -1,0 +1,92 @@
+name: Release
+
+# Pushing a tag like v1.4.0 builds everything and creates a DRAFT release.
+# Started by hand on a branch, it's a rehearsal: same builds, no release, the
+# files are on the run's page. Started by hand on a tag, it works like the push.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: check
+        name: The tag, the files, the notes and the changelog agree
+        run: |
+          tag="v$(node scripts/bump-version.mjs --check)"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag="$GITHUB_REF_NAME"; fi
+          echo "version=$(node scripts/bump-version.mjs --check "$tag")" >> "$GITHUB_OUTPUT"
+
+  macos:
+    needs: version
+    uses: ./.github/workflows/build-mac.yml
+
+  windows:
+    needs: version
+    uses: ./.github/workflows/build-windows.yml
+
+  extension:
+    needs: version
+    uses: ./.github/workflows/build-extension.yml
+
+  release:
+    needs: [version, macos, windows, extension]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # create the release
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: Snip-*
+          path: files
+          merge-multiple: true
+
+      - name: Checksums and notes
+        run: |
+          cd files
+          for f in "Snip-macOS-v$VERSION.zip" "Snip-Setup-v$VERSION.exe" \
+                   "Snip-Windows-portable-v$VERSION.zip" "Snip-Chrome-extension-v$VERSION.zip"; do
+            test -s "$f" || { echo "::error::$f is missing"; exit 1; }
+          done
+          sha256sum Snip-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          cp ../release/screenshots/v"$VERSION"/*.png .
+          # The notes' "<!-- checksums -->" line becomes the list of checksums.
+          awk '/^<!-- checksums -->$/ { print "```"; while ((getline line < "SHA256SUMS.txt") > 0) print line; print "```"; next } { print }' \
+            "../release/RELEASE_NOTES_v$VERSION.md" > ../notes.md
+          ls -l
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-files
+          path: |
+            files
+            notes.md
+
+      - name: Create the draft release
+        if: github.ref_type == 'tag'
+        run: |
+          tag="v$VERSION"
+          draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          case "$draft" in
+            none)  gh release create "$tag" files/* --draft --verify-tag --title "Snip $tag" --notes-file notes.md ;;
+            true)  gh release upload "$tag" files/* --clobber   # a re-run: refresh the draft
+                   gh release edit "$tag" --draft --notes-file notes.md ;;
+            *)     echo "::error::$tag is already published; not changing it"; exit 1 ;;
+          esac

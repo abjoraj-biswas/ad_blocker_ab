@@ -86,7 +86,8 @@ def test_old_backup_adopted_on_first_write(win, sandbox, fakes):
 def test_installer_upgrades_the_old_install():
     iss = (ROOT / "installer" / "Snip.iss").read_text()
     assert "AppId={{6B3E1C52-7D0A-4C8E-9A51-2F4B8D7E1A90}" in iss  # same as MyAdBlocker 1.0
-    assert '#define AppVersion "1.3.1"' in iss and "OutputBaseFilename=Snip-Setup" in iss
+    assert f'#define AppVersion "{platform_base.APP_VERSION}"' in iss
+    assert "OutputBaseFilename=Snip-Setup-v{#AppVersion}" in iss
     install_delete = iss.split("[InstallDelete]", 1)[1].split("\n[", 1)[0]
     for old in ('{autopf}\\{#OldName}', '{autoprograms}\\{#OldName}', '{autodesktop}\\{#OldName}.lnk'):
         assert old in install_delete

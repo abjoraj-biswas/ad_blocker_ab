@@ -80,4 +80,4 @@ No accounts, no analytics, no outside servers. The only network requests are blo
 
 ---
 
-**Full setup guide:** see the [README](https://github.com/abjoraj-biswas/ad_blocker_ab#readme).
+**Full setup guide:** see the [README](https://github.com/abjoraj-biswas/snip#readme).

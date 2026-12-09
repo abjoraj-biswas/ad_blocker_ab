@@ -39,7 +39,7 @@ from pathlib import Path
 import legacy
 
 APP_NAME = "Snip"
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.4.0"
 TAGLINE = "Snip: cut out ads and trackers."
 SHARED_DIR = Path(__file__).resolve().parent
 
