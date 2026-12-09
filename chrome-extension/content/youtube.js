@@ -1,185 +1,300 @@
 /**
- * YouTube ad handling. Kept in its own file so it is easy to update when
- * YouTube changes its markup: usually only the CONFIG selectors need edits.
+ * YouTube: the extension-world half (content/youtube-main.js does the main
+ * work by removing ads from YouTube's data before the player sees them).
  *
- * What it does:
- *  1. Auto-clicks "Skip ad" buttons as soon as they appear.
- *  2. While a video ad plays (the player has the .ad-showing class), it mutes
- *     the video and plays it at 16x, then restores your volume and speed.
- *  3. Hides banner/overlay/feed ads with CSS.
+ * This script:
+ *  1. Reads Snip's state (on/off, youtube.com paused) and passes it to
+ *     youtube-main.js as <html data-snip-yt="on|off">. Changes from the
+ *     popup apply immediately.
+ *  2. Backup for any video ad that still gets through: when the player gets
+ *     the `ad-showing` class (seen by a MutationObserver on the player, no
+ *     timers) it mutes the ad, clicks "Skip" the moment that button exists,
+ *     and jumps the ad to its end so unskippable ads end at once. Volume and
+ *     speed are restored afterwards; the real video is never touched.
+ *  3. Hides overlay, banner, companion, feed, search and Shorts ads with CSS.
+ *  4. Counts every blocked or skipped ad in Snip's statistics.
  *
- * Network blocking can't remove YouTube video ads, because they are served
- * from the same domains as the videos themselves.
+ * WHEN ADS COME BACK after a YouTube update, update CONFIG here and in
+ * youtube-main.js.
  */
 (() => {
   'use strict';
 
-  if (window.__myAdBlockerYouTube) return;
-  window.__myAdBlockerYouTube = true;
+  if (window.__snipYouTube) return;
+  window.__snipYouTube = true;
 
   // ------------------------------------------------------------------------
   // CONFIG: update these selectors when YouTube changes its page structure.
   // ------------------------------------------------------------------------
   const CONFIG = {
-    // The player element gets this class while an ad is playing.
-    adShowingSelector: '#movie_player.ad-showing, .html5-video-player.ad-showing',
-    // Skip buttons (old and new variants).
+    // Video players (watch page, embeds, Shorts, mobile site).
+    players: '.html5-video-player',
+    // Classes the player gets while an ad plays.
+    adClasses: ['ad-showing', 'ad-interrupting'],
+    // Skip buttons, old and current.
     skipButtons: [
       '.ytp-skip-ad-button',
       '.ytp-ad-skip-button',
       '.ytp-ad-skip-button-modern',
       '.ytp-ad-skip-button-slot button',
-      'button.ytp-ad-skip-button-container',
+      'button[id^="skip-button"]',
+      '[class*="skip-ad"] button',
+      'button[class*="skip-ad"]',
       '.videoAdUiSkipButton'
     ],
-    // Overlay "close" buttons on banner ads inside the player.
+    // "Close" buttons of banner ads inside the player.
     overlayCloseButtons: ['.ytp-ad-overlay-close-button', '.ytp-ad-overlay-close-container'],
-    // Elements to hide with CSS.
+    // Elements hidden with CSS.
     hideSelectors: [
-      '#masthead-ad',
-      '#player-ads',
-      '#panels > ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"]',
-      'ytd-ad-slot-renderer',
-      'ytd-in-feed-ad-layout-renderer',
-      'ytd-banner-promo-renderer',
-      'ytd-promoted-sparkles-web-renderer',
-      'ytd-promoted-sparkles-text-search-renderer',
-      'ytd-promoted-video-renderer',
-      'ytd-display-ad-renderer',
-      'ytd-companion-slot-renderer',
-      'ytd-action-companion-ad-renderer',
-      'ytd-statement-banner-renderer',
-      'ytd-video-masthead-ad-v3-renderer',
-      'ytd-primetime-promo-renderer',
-      'ytd-rich-item-renderer:has(> #content > ytd-ad-slot-renderer)',
-      'ytd-search-pyv-renderer',
+      // Player overlays and banners
       '.ytp-ad-overlay-container',
       '.ytp-ad-overlay-slot',
       '.ytp-ad-image-overlay',
       '.ytp-ad-text-overlay',
-      '.ytd-merch-shelf-renderer',
+      '.ytp-ad-action-interstitial',
+      // Watch page: companion and sidebar ads
+      '#player-ads',
+      '#masthead-ad',
+      'ytd-companion-slot-renderer',
+      'ytd-action-companion-ad-renderer',
+      'ytd-player-legacy-desktop-watch-ads-renderer',
+      '#panels > ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"]',
       'ytd-merch-shelf-renderer',
+      'ytd-compact-promoted-video-renderer',
+      // Home and feeds
+      'ytd-ad-slot-renderer',
+      'ytd-in-feed-ad-layout-renderer',
+      'ytd-display-ad-renderer',
+      'ytd-banner-promo-renderer',
+      'ytd-statement-banner-renderer',
+      'ytd-video-masthead-ad-v3-renderer',
+      'ytd-primetime-promo-renderer',
+      'ytd-rich-item-renderer:has(> #content > ytd-ad-slot-renderer)',
+      'ytd-rich-section-renderer:has(ytd-statement-banner-renderer)',
+      // Search
+      'ytd-search-pyv-renderer',
+      'ytd-promoted-video-renderer',
+      'ytd-promoted-sparkles-web-renderer',
+      'ytd-promoted-sparkles-text-search-renderer',
+      // Shorts
+      'ytd-reel-video-renderer:has(ytd-ad-slot-renderer)',
+      'ytd-reel-video-renderer:has(.ytd-ad-slot-renderer)',
+      // Mobile site (m.youtube.com)
       'ytm-promoted-sparkles-web-renderer',
-      'ytm-companion-ad-renderer'
+      'ytm-companion-ad-renderer',
+      'ytm-promoted-video-renderer',
+      'ad-slot-renderer'
     ],
-    adPlaybackRate: 16, // how fast to play ads that can't be skipped
-    pollMs: 300 // how often to check while an ad is showing
+    // Sent by youtube-main.js with the number of ads it removed.
+    countEvent: 'snip-yt-blocked'
   };
 
-  const STYLE_ID = 'myadblocker-youtube';
-  let active = true;
-  let pollTimer = null;
-  let observer = null;
-  // The user's real settings, saved when an ad starts so we can restore them.
-  let saved = null;
+  const STYLE_ID = 'snip-youtube';
+  const html = document.documentElement;
+  const AD_SELECTOR = CONFIG.adClasses.map((c) => `.${c}`).join(',');
 
+  let active = false;
+  let docObserver = null;
+  const players = new Map(); // player element -> { observer, ad, listening }
+
+  // ------------------------------------------------------------------------
+  // State: on unless protection is off or this site is paused.
+  // ------------------------------------------------------------------------
+
+  /** The tab's top-level host (an embed counts as the page it's on). */
+  function topHost() {
+    try {
+      const origins = location.ancestorOrigins;
+      const top = origins && origins.length ? origins[origins.length - 1] : location.href;
+      return new URL(top).hostname.toLowerCase().replace(/^www\./, '');
+    } catch {
+      return location.hostname;
+    }
+  }
+
+  function isOn({ enabled, allowlist }) {
+    if (enabled === false) return false;
+    const host = topHost();
+    return !(allowlist || []).some((d) => host === d || host.endsWith('.' + d));
+  }
+
+  function setState(on) {
+    html.setAttribute('data-snip-yt', on ? 'on' : 'off');
+    if (on && !active) start();
+    if (!on && active) stop();
+  }
+
+  // ------------------------------------------------------------------------
+  // Counting
+  // ------------------------------------------------------------------------
+  let pendingCount = 0;
+  let countTimer = null;
+  function count(n) {
+    if (!active || !(n > 0)) return;
+    pendingCount += n;
+    if (!countTimer) {
+      countTimer = setTimeout(() => {
+        const add = pendingCount;
+        pendingCount = 0;
+        countTimer = null;
+        try {
+          chrome.runtime.sendMessage({ type: 'countYouTubeAds', count: add }, () => void chrome.runtime.lastError);
+        } catch {
+          /* extension was reloaded */
+        }
+      }, 500);
+    }
+  }
+  document.addEventListener(CONFIG.countEvent, (e) => {
+    const n = Number(e.detail);
+    if (Number.isInteger(n) && n > 0 && n < 1000) count(n);
+  });
+
+  // ------------------------------------------------------------------------
+  // CSS
+  // ------------------------------------------------------------------------
   function injectStyle() {
     if (document.getElementById(STYLE_ID)) return;
     const style = document.createElement('style');
     style.id = STYLE_ID;
     style.textContent = `${CONFIG.hideSelectors.join(',\n')} { display: none !important; }`;
-    (document.head || document.documentElement).appendChild(style);
+    (document.head || html).appendChild(style);
   }
 
-  function clickFirst(selectors) {
+  // ------------------------------------------------------------------------
+  // Video ads that got through
+  // ------------------------------------------------------------------------
+  const isVisible = (el) => !!el && (el.offsetParent !== null || el.getClientRects().length > 0);
+
+  function clickFirst(root, selectors) {
     for (const sel of selectors) {
-      const btn = document.querySelector(sel);
-      if (btn && btn.offsetParent !== null) {
-        btn.click();
-        return true;
+      for (const btn of root.querySelectorAll(sel)) {
+        if (isVisible(btn)) {
+          btn.click();
+          return true;
+        }
       }
     }
     return false;
   }
 
-  function getVideo() {
-    return document.querySelector('#movie_player video, .html5-video-player video');
-  }
+  const adShowing = (player) => player.matches(AD_SELECTOR);
 
-  /** One pass: handle the ad if one is showing, restore the video if it ended. */
-  function tick() {
-    if (!active) return;
-    clickFirst(CONFIG.overlayCloseButtons);
-
-    const adShowing = !!document.querySelector(CONFIG.adShowingSelector);
-    const video = getVideo();
-
-    if (adShowing) {
-      clickFirst(CONFIG.skipButtons);
-      if (video) {
-        if (!saved) saved = { muted: video.muted, rate: video.playbackRate || 1 };
-        video.muted = true;
-        if (video.playbackRate !== CONFIG.adPlaybackRate) {
-          try {
-            video.playbackRate = CONFIG.adPlaybackRate;
-          } catch {
-            /* some ad formats reject high rates; muting still applies */
-          }
-        }
+  /** Jump the ad to its end, but only while the player says an ad is showing. */
+  function endAd(player, video) {
+    if (!adShowing(player)) return;
+    const d = video.duration;
+    if (Number.isFinite(d) && d > 0 && video.currentTime < d - 0.1) {
+      try {
+        video.currentTime = d;
+      } catch {
+        /* not seekable yet: loadedmetadata calls us again */
       }
-      startPolling();
-    } else {
-      if (saved && video) {
-        video.muted = saved.muted;
-        video.playbackRate = saved.rate;
-      }
-      saved = null;
-      stopPolling();
     }
   }
 
-  // Poll only while an ad is on screen; the MutationObserver wakes us up.
-  function startPolling() {
-    if (!pollTimer) pollTimer = setInterval(tick, CONFIG.pollMs);
-  }
-  function stopPolling() {
-    clearInterval(pollTimer);
-    pollTimer = null;
+  function onPlayerChange(player) {
+    const state = players.get(player);
+    if (!state || !active) return;
+    const video = player.querySelector('video');
+
+    if (adShowing(player)) {
+      if (!state.ad) {
+        // An ad started: remember the user's settings and silence it.
+        state.ad = { video, muted: video?.muted, rate: video?.playbackRate || 1, src: null };
+        count(1);
+      }
+      if (video) {
+        // The next ad of the same break (ad pod): count it too.
+        if (state.ad.src && video.currentSrc && video.currentSrc !== state.ad.src) count(1);
+        state.ad.src = video.currentSrc || state.ad.src;
+        video.muted = true;
+        if (!state.listening) {
+          state.listening = true;
+          // The duration is only known after the class change.
+          video.addEventListener('loadedmetadata', () => onPlayerChange(player));
+          video.addEventListener('durationchange', () => onPlayerChange(player));
+        }
+        endAd(player, video);
+      }
+      clickFirst(player, CONFIG.skipButtons);
+    } else if (state.ad) {
+      // The ad is over: give back the user's volume and speed.
+      const { video: v, muted, rate } = state.ad;
+      state.ad = null;
+      if (v) {
+        v.muted = !!muted;
+        if (v.playbackRate !== rate) v.playbackRate = rate;
+      }
+    }
+    clickFirst(player, CONFIG.overlayCloseButtons);
   }
 
-  let queued = false;
-  function onMutations() {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(() => {
-      queued = false;
-      tick();
-    });
+  function watchPlayer(player) {
+    if (players.has(player)) return;
+    const observer = new MutationObserver(() => onPlayerChange(player));
+    // class: ad-showing toggles; childList: the skip button appears.
+    observer.observe(player, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
+    players.set(player, { observer, ad: null, listening: false });
+    onPlayerChange(player);
+  }
+
+  function findPlayers() {
+    for (const p of document.querySelectorAll(CONFIG.players)) watchPlayer(p);
+    for (const p of players.keys()) {
+      if (!p.isConnected) {
+        players.get(p).observer.disconnect();
+        players.delete(p);
+      }
+    }
   }
 
   function start() {
+    active = true;
     injectStyle();
-    observer = new MutationObserver(onMutations);
-    // Watch class changes too, because .ad-showing is toggled on the player.
-    observer.observe(document.documentElement, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['class']
+    // YouTube is a single-page app: players appear (and are replaced) later.
+    let queued = false;
+    docObserver = new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        if (active) findPlayers();
+      });
     });
-    tick();
+    docObserver.observe(html, { childList: true, subtree: true });
+    findPlayers();
   }
 
   function stop() {
     active = false;
-    observer?.disconnect();
-    stopPolling();
-    document.getElementById(STYLE_ID)?.remove();
-    const video = getVideo();
-    if (saved && video) {
-      video.muted = saved.muted;
-      video.playbackRate = saved.rate;
+    docObserver?.disconnect();
+    docObserver = null;
+    for (const [, state] of players) {
+      state.observer.disconnect();
+      if (state.ad?.video) {
+        state.ad.video.muted = !!state.ad.muted;
+        state.ad.video.playbackRate = state.ad.rate;
+      }
     }
-    saved = null;
+    players.clear();
+    document.getElementById(STYLE_ID)?.remove();
   }
 
+  // ------------------------------------------------------------------------
+  // Boot: on by default; the stored state follows within milliseconds.
+  // ------------------------------------------------------------------------
+  html.setAttribute('data-snip-yt', 'on');
   start();
   try {
-    chrome.runtime.sendMessage({ type: 'getPageState' }, (res) => {
-      if (chrome.runtime.lastError) return;
-      if (res?.ok && (!res.result.enabled || res.result.paused)) stop();
+    chrome.storage.local.get({ enabled: true, allowlist: [] }, (s) => {
+      if (!chrome.runtime.lastError) setState(isOn(s));
+    });
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local' || !('enabled' in changes || 'allowlist' in changes)) return;
+      chrome.storage.local.get({ enabled: true, allowlist: [] }, (s) => setState(isOn(s)));
     });
   } catch {
-    /* extension context invalidated */
+    /* extension context invalidated (extension reloaded): leave as is */
   }
 })();

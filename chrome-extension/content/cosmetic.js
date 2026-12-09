@@ -12,10 +12,10 @@
   'use strict';
 
   // Avoid double-injection (e.g. if Chrome re-runs the script in a frame).
-  if (window.__myAdBlockerCosmetic) return;
-  window.__myAdBlockerCosmetic = true;
+  if (window.__snipCosmetic) return;
+  window.__snipCosmetic = true;
 
-  const STYLE_ID = 'myadblocker-cosmetic';
+  const STYLE_ID = 'snip-cosmetic';
 
   /** Generic selectors for ad containers. Keep them specific to avoid false positives. */
   const HIDE_SELECTORS = [
@@ -110,12 +110,12 @@
     const ads = document.querySelectorAll('ins.adsbygoogle, [id^="div-gpt-ad"]');
     for (const ad of ads) {
       const parent = ad.parentElement;
-      if (!parent || parent === document.body || parent.dataset.myadblockerCollapsed) continue;
+      if (!parent || parent === document.body || parent.dataset.snipCollapsed) continue;
       // Only collapse if the parent has no visible text of its own.
       const text = parent.textContent.replace(/advertisement|sponsored|\s/gi, '');
       if (text.length === 0 && parent.children.length <= 3) {
         parent.style.setProperty('display', 'none', 'important');
-        parent.dataset.myadblockerCollapsed = '1';
+        parent.dataset.snipCollapsed = '1';
       }
     }
   }
@@ -142,9 +142,9 @@
     active = false;
     if (observer) observer.disconnect();
     document.getElementById(STYLE_ID)?.remove();
-    document.querySelectorAll('[data-myadblocker-collapsed]').forEach((el) => {
+    document.querySelectorAll('[data-snip-collapsed]').forEach((el) => {
       el.style.removeProperty('display');
-      delete el.dataset.myadblockerCollapsed;
+      delete el.dataset.snipCollapsed;
     });
   }
 

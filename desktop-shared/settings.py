@@ -23,6 +23,13 @@ DEFAULTS: dict = {
     "last_update": None,  # ISO timestamp of the last successful download
     "last_blocked_count": 0,
     "theme": "system",  # window appearance: "system", "light" or "dark"
+    # "hosts": block via the hosts file (nothing to count except Chrome).
+    # "dns": block via the local DNS filter, which counts every blocked lookup.
+    "blocking_method": "hosts",
+    # Used by the DNS filter only if the network's own DNS servers can't be found.
+    "dns_fallback": ["1.1.1.1", "9.9.9.9"],
+    # The one-time "you can delete the old MyAdBlocker app" note was shown.
+    "legacy_app_notice_shown": False,
 }
 UPDATE_INTERVAL_DAYS = 7
 

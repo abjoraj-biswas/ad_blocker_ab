@@ -30,12 +30,12 @@ def _me():
 # ---------------------------------------------------------------------------
 
 def test_paths(mac, monkeypatch):
-    monkeypatch.delenv("MYADBLOCKER_HOSTS", raising=False)
+    monkeypatch.delenv("SNIP_HOSTS", raising=False)
     home = os.environ["HOME"]
     assert str(mac.hosts_path()) == "/etc/hosts"
-    assert str(mac.backup_path()) == "/etc/hosts.myadblocker.bak"
-    assert str(mac.data_dir()) == f"{home}/Library/Application Support/MyAdBlocker"
-    assert str(mac.log_file()) == f"{home}/Library/Logs/MyAdBlocker/myadblocker.log"
+    assert str(mac.backup_path()) == "/etc/hosts.snip.bak"
+    assert str(mac.data_dir()) == f"{home}/Library/Application Support/Snip"
+    assert str(mac.log_file()) == f"{home}/Library/Logs/Snip/snip.log"
     assert mac.device_name == "this Mac" and mac.tray_place == "menu bar"
 
 
@@ -117,7 +117,7 @@ def test_root_script_installs_atomically_and_backs_up_once(mac, sandbox, tmp_pat
     subprocess.run(["/bin/sh", "-c", script], check=True)
     assert sandbox.read_text() == "NEWER\n"
     assert backup.read_text() == ORIGINAL  # untouched the second time
-    assert not (sandbox.parent / "hosts.myadblocker.new").exists()
+    assert not (sandbox.parent / "hosts.snip.new").exists()
 
 
 def test_root_script_failure_leaves_hosts_untouched(mac, sandbox, tmp_path):
@@ -153,7 +153,7 @@ def test_launch_agent_written_and_removed(mac):
     assert str(path).startswith(os.environ["HOME"])
     with open(path, "rb") as f:
         plist = plistlib.load(f)
-    assert plist["Label"] == "com.myadblocker.app"
+    assert plist["Label"] == "com.snip.desktop"
     assert plist["RunAtLoad"] is True
     assert plist["ProgramArguments"][-1] == "--background"
     assert plist["ProgramArguments"][-2].endswith("desktop-mac/main.py")

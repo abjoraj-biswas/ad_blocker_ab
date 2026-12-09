@@ -1,10 +1,14 @@
 """
-MyAdBlocker for Windows: system-wide ad blocking through the hosts file.
+Snip for Windows: cut out ads and trackers system-wide, through the hosts file.
 
-  MyAdBlocker.exe                 open the window (and the system tray icon)
-  MyAdBlocker.exe --background    start hidden in the tray (used at sign-in)
-  MyAdBlocker.exe --status | --enable | --disable | --update | --restore
-  MyAdBlocker.exe --uninstall     undo all changes (used by the uninstaller)
+  Snip.exe                 open the window (and the system tray icon)
+  Snip.exe --background    start hidden in the tray (used at sign-in)
+  Snip.exe --status | --enable | --disable | --update | --restore
+  Snip.exe --uninstall     undo all changes (used by the uninstaller)
+  Snip.exe --restore-dns   emergency: switch back from the DNS filter
+  Snip.exe --dns-service   the local DNS filter (run by the
+                                  "Snip DNS" task as SYSTEM)
+  SnipHost.exe             the Chrome statistics bridge (started by Chrome)
 
 From source:  python main.py   (relaunches itself as administrator via UAC)
 
@@ -28,6 +32,10 @@ from platform_windows import WindowsPlatform  # noqa: E402
 
 def main() -> int:
     p = WindowsPlatform()
+    # Started by Chrome (statistics bridge) or by the SYSTEM task (DNS filter):
+    # no window, no UAC prompt. Neither needs to relaunch itself.
+    if app_main.runs_without_window(sys.argv):
+        return app_main.run(p)
     # The built .exe is marked "requires administrator" (UAC prompt at launch).
     # From source, relaunch elevated if needed.
     state = p.ensure_admin(sys.argv)
@@ -36,9 +44,9 @@ def main() -> int:
     if state == "declined":
         import ctypes
         ctypes.windll.user32.MessageBoxW(
-            None, "MyAdBlocker needs administrator rights to change the hosts file.\n\n"
+            None, "Snip needs administrator rights to change the hosts file.\n\n"
                   "Open it again and choose Yes in the Windows prompt.",
-            "MyAdBlocker", 0x30)  # MB_ICONWARNING
+            "Snip", 0x30)  # MB_ICONWARNING
         return 1
     return app_main.run(p)
 

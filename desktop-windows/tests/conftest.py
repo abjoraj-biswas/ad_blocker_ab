@@ -98,7 +98,7 @@ def win(fakes, tmp_path, monkeypatch):
     monkeypatch.setenv("SystemRoot", r"C:\Windows")
     monkeypatch.setenv("USERDOMAIN", "DESKTOP-PC")
     monkeypatch.setenv("USERNAME", "alex")
-    monkeypatch.delenv("MYADBLOCKER_HOSTS", raising=False)
+    monkeypatch.delenv("SNIP_HOSTS", raising=False)
     p = platform_base.install(pw.WindowsPlatform(windll=fakes.windll, run=fakes.run))
     yield p
     platform_base._current = None
@@ -110,6 +110,6 @@ def sandbox(win, tmp_path, monkeypatch):
     etc.mkdir(parents=True)
     hosts = etc / "hosts"
     hosts.write_bytes(ORIGINAL.encode())
-    monkeypatch.setenv("MYADBLOCKER_HOSTS", str(hosts))
+    monkeypatch.setenv("SNIP_HOSTS", str(hosts))
     yield hosts
     hosts.chmod(0o644)

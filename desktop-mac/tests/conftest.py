@@ -32,5 +32,5 @@ def sandbox(mac, tmp_path, monkeypatch):
     hosts = etc / "hosts"
     hosts.write_text(ORIGINAL)
     hosts.chmod(0o644)
-    monkeypatch.setenv("MYADBLOCKER_HOSTS", str(hosts))
+    monkeypatch.setenv("SNIP_HOSTS", str(hosts))
     return hosts

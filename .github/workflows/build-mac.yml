@@ -14,17 +14,17 @@ jobs:
         with:
           python-version: "3.13"   # the setup-python build includes Tk
 
-      - name: Build MyAdBlocker.app (tests run inside build.sh)
+      - name: Build Snip.app (tests run inside build.sh)
         working-directory: desktop-mac
         run: PYTHON=python ./build.sh
 
       - name: Zip the app
         working-directory: desktop-mac/dist
         # ditto keeps the bundle's symlinks, permissions and signature intact
-        run: ditto -c -k --keepParent MyAdBlocker.app MyAdBlocker-mac.zip
+        run: ditto -c -k --keepParent Snip.app Snip-mac.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MyAdBlocker-mac
-          path: desktop-mac/dist/MyAdBlocker-mac.zip
+          name: Snip-mac
+          path: desktop-mac/dist/Snip-mac.zip
           if-no-files-found: error

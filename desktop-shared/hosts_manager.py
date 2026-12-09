@@ -1,5 +1,5 @@
 """
-hosts_manager.py: pure logic for MyAdBlocker's section of the hosts file.
+hosts_manager.py: pure logic for Snip's section of the hosts file.
 
 Nothing in here touches the disk or the OS: every function takes text and
 returns text. That keeps it easy to test and guarantees the "only edit our
@@ -7,24 +7,34 @@ section" rule is enforced in one place.
 
 Our section looks like this::
 
-    # >>> MyAdBlocker START
-    # Managed by MyAdBlocker. Do not edit by hand; changes are overwritten.
+    # >>> Snip START
+    # Managed by Snip. Do not edit by hand; changes are overwritten.
     0.0.0.0 ads.example.com
     0.0.0.0 tracker.example.net
-    # >>> MyAdBlocker END
+    # >>> Snip END
 
 Every line outside the START/END markers is preserved exactly (same bytes,
 same order, same line endings).
+
+Before v1.1.0 the app was called MyAdBlocker and used other markers (see
+legacy.py). A section with the old markers is recognised as ours: any write
+replaces it with one new-style section, and turning protection off removes
+it. There is never more than one section afterwards.
 """
 from __future__ import annotations
 
 import re
 from typing import Iterable
 
-MARK_START = "# >>> MyAdBlocker START"
-MARK_END = "# >>> MyAdBlocker END"
+import legacy
+
+MARK_START = "# >>> Snip START"
+MARK_END = "# >>> Snip END"
 SINK_IP = "0.0.0.0"
-HEADER = "# Managed by MyAdBlocker. Do not edit by hand; changes are overwritten."
+HEADER = "# Managed by Snip. Do not edit by hand; changes are overwritten."
+
+# Every (START, END) pair that marks a section of ours, the current one first.
+MARKER_PAIRS = ((MARK_START, MARK_END), (legacy.OLD_MARK_START, legacy.OLD_MARK_END))
 
 # Names that must never be redirected, or the machine stops working properly.
 PROTECTED_NAMES = frozenset({
@@ -40,7 +50,7 @@ _IP_RE = re.compile(r"^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f:]*:[0-9a-f:.]*)$", re.
 
 
 class HostsFormatError(Exception):
-    """The hosts file has broken/duplicated MyAdBlocker markers.
+    """The hosts file has broken/duplicated Snip (or old MyAdBlocker) markers.
 
     We refuse to guess what the user meant, so nothing is written.
     """
@@ -117,25 +127,46 @@ def split_lines(text: str) -> list[str]:
     return lines
 
 
-def find_section(lines: list[str]) -> tuple[int, int] | None:
-    """Return (start_index, end_index) of our section, or None if absent.
+def find_sections(lines: list[str]) -> list[tuple[int, int]]:
+    """Every section of ours, as (start_index, end_index), in file order:
+    at most one with the current markers and one with the old MyAdBlocker
+    markers.
 
     Raises HostsFormatError for anything ambiguous: duplicate markers, an END
-    without a START, a START without an END, or END before START.
+    without a START, a START without an END, END before START, or sections
+    that overlap.
     """
-    starts = [i for i, ln in enumerate(lines) if ln.strip() == MARK_START]
-    ends = [i for i, ln in enumerate(lines) if ln.strip() == MARK_END]
-    if not starts and not ends:
-        return None
-    if len(starts) != 1 or len(ends) != 1:
-        raise HostsFormatError(
-            f"Found {len(starts)} START and {len(ends)} END MyAdBlocker markers "
-            "in the hosts file (expected exactly one of each)."
-        )
-    start, end = starts[0], ends[0]
-    if end < start:
-        raise HostsFormatError("The MyAdBlocker END marker comes before the START marker.")
-    return start, end
+    found = []
+    for mark_start, mark_end in MARKER_PAIRS:
+        starts = [i for i, ln in enumerate(lines) if ln.strip() == mark_start]
+        ends = [i for i, ln in enumerate(lines) if ln.strip() == mark_end]
+        if not starts and not ends:
+            continue
+        name = "Snip" if mark_start == MARK_START else legacy.OLD_NAME
+        if len(starts) != 1 or len(ends) != 1:
+            raise HostsFormatError(
+                f"Found {len(starts)} START and {len(ends)} END {name} markers "
+                "in the hosts file (expected exactly one of each)."
+            )
+        if ends[0] < starts[0]:
+            raise HostsFormatError(f"The {name} END marker comes before the START marker.")
+        found.append((starts[0], ends[0]))
+    found.sort()
+    for (_, end1), (start2, _) in zip(found, found[1:]):
+        if start2 <= end1:
+            raise HostsFormatError("The Snip and MyAdBlocker sections in the hosts file overlap.")
+    return found
+
+
+def find_section(lines: list[str]) -> tuple[int, int] | None:
+    """The first section of ours, or None. See find_sections()."""
+    found = find_sections(lines)
+    return found[0] if found else None
+
+
+def has_legacy_section(text: str) -> bool:
+    """True if the hosts file still has a section with the old markers."""
+    return any(ln.strip() == legacy.OLD_MARK_START for ln in split_lines(text))
 
 
 def build_section(domains: Iterable[str], allowlist: Iterable[str] = (),
@@ -156,16 +187,24 @@ def replace_section(text: str, section: str | None) -> str:
 
     - section is None -> our section is removed.
     - no existing section -> `section` is appended at the end of the file.
+    - an old MyAdBlocker section counts as ours: it is replaced (or removed)
+      too, so the result never has two sections. The new section goes where
+      the first existing one was.
     - Lines outside our markers are never modified.
     """
     lines = split_lines(text)
-    found = find_section(lines)
+    found = find_sections(lines)
 
-    if found is not None:
-        start, end = found
-        before, after = lines[:start], lines[end + 1:]
-        middle = [section] if section else []
-        return "".join(before + middle + after)
+    if found:
+        out: list[str] = []
+        pos = 0
+        for i, (start, end) in enumerate(found):
+            out += lines[pos:start]
+            if i == 0 and section:
+                out.append(section)
+            pos = end + 1
+        out += lines[pos:]
+        return "".join(out)
 
     if section is None:
         return text  # nothing to remove
@@ -192,26 +231,27 @@ def compute_new_hosts(current: str, domains: Iterable[str], allowlist: Iterable[
     new_text = replace_section(current, section)
 
     # Self-check: never hand back something we couldn't parse again.
-    found = find_section(split_lines(new_text))
-    if enabled and found is None:
-        raise HostsFormatError("Internal error: section missing after update.")
-    if not enabled and found is not None:
+    lines = split_lines(new_text)
+    found = find_sections(lines)
+    if enabled and (len(found) != 1 or lines[found[0][0]].strip() != MARK_START):
+        raise HostsFormatError("Internal error: expected exactly one Snip section after update.")
+    if not enabled and found:
         raise HostsFormatError("Internal error: section still present after removal.")
     return new_text, count
 
 
 def section_domains(text: str) -> list[str] | None:
-    """Domains currently inside our section, or None if there is no section."""
+    """Domains currently inside our section(s), or None if there is none."""
     lines = split_lines(text)
-    found = find_section(lines)
-    if found is None:
+    found = find_sections(lines)
+    if not found:
         return None
-    start, end = found
     result = []
-    for ln in lines[start + 1:end]:
-        parts = ln.split("#", 1)[0].split()
-        if len(parts) >= 2:
-            result.extend(parts[1:])
+    for start, end in found:
+        for ln in lines[start + 1:end]:
+            parts = ln.split("#", 1)[0].split()
+            if len(parts) >= 2:
+                result.extend(parts[1:])
     return result
 
 

@@ -23,7 +23,7 @@ def test_write_creates_backup_once_and_restore(plat, sandbox):
     plat.write_hosts(new)
     assert sandbox.read_text() == new
     bk = plat.backup_path()
-    assert bk.name == "hosts.myadblocker.bak" and bk.read_text() == ORIGINAL
+    assert bk.name == "hosts.snip.bak" and bk.read_text() == ORIGINAL
 
     # A second write must NOT overwrite the original backup.
     new2, _ = hm.compute_new_hosts(new, ["other.com"], [], True)
@@ -33,7 +33,7 @@ def test_write_creates_backup_once_and_restore(plat, sandbox):
     plat.restore_backup()
     assert sandbox.read_text() == ORIGINAL
     # no temp files left behind
-    assert sorted(p.name for p in sandbox.parent.iterdir()) == ["hosts", "hosts.myadblocker.bak"]
+    assert sorted(p.name for p in sandbox.parent.iterdir()) == ["hosts", "hosts.snip.bak"]
 
 
 @pytest.mark.skipif(sys.platform.startswith("win"), reason="POSIX permission bits")
@@ -77,7 +77,7 @@ def test_failed_replace_leaves_hosts_untouched(plat, sandbox, monkeypatch):
     with pytest.raises(PermissionError):
         plat.write_hosts(ORIGINAL + "0.0.0.0 ads.com\n")
     assert sandbox.read_text() == ORIGINAL
-    assert not [p for p in sandbox.parent.iterdir() if p.name.startswith("myadblocker-")]
+    assert not [p for p in sandbox.parent.iterdir() if p.name.startswith("snip-")]
 
 
 def test_resource_path_prefers_app_dir_then_shared(tmp_path):
@@ -145,7 +145,7 @@ def test_uninstall_cleanup_removes_section_keeps_user_edits(plat, sandbox):
     # The user adds a line of their own after installing.
     sandbox.write_text(sandbox.read_text() + "10.0.0.9 later.lan\n")
     done = ctrl.uninstall_cleanup()
-    assert "removed the MyAdBlocker section from the hosts file" in done
+    assert "removed the Snip section from the hosts file" in done
     assert sandbox.read_text() == ORIGINAL + "10.0.0.9 later.lan\n"
 
 
@@ -157,7 +157,7 @@ def test_uninstall_cleanup_falls_back_to_backup(plat, sandbox):
     ctrl.apply(True)  # creates the backup
     sandbox.write_text(ORIGINAL + hm.MARK_START + "\n")  # damaged markers
     done = ctrl.uninstall_cleanup()
-    assert done == ["restored the original hosts file from the backup"]
+    assert "restored the original hosts file from the backup" in done
     assert sandbox.read_text() == ORIGINAL
 
 

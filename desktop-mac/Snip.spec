@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
-# PyInstaller spec for MyAdBlocker.app (macOS).
+# PyInstaller spec for Snip.app (macOS).
 #
-#   python -m PyInstaller --noconfirm --clean MyAdBlocker.spec
+#   python -m PyInstaller --noconfirm --clean Snip.spec
 #
 # Bundles this folder's code + everything in ../desktop-shared (code and
 # assets), so the .app is fully self-contained.
@@ -19,7 +19,8 @@ a = Analysis(
         (os.path.join(HERE, 'assets'), 'assets'),     # menubar.png
     ],
     # Imported at runtime only: the pystray backend and the menu bar module.
-    hiddenimports=['pystray._darwin', 'menubar', 'status_icon'],
+    hiddenimports=['pystray._darwin', 'menubar', 'status_icon', 'stats', 'stats_ui', 'legacy', 'migration',
+                   'dns_filter', 'dns_service', 'native_host', 'sqlite3'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -34,7 +35,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name='MyAdBlocker',
+    name='Snip',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -54,15 +55,19 @@ coll = COLLECT(
     strip=False,
     upx=False,
     upx_exclude=[],
-    name='MyAdBlocker',
+    name='Snip',
 )
 app = BUNDLE(
     coll,
-    name='MyAdBlocker.app',
+    name='Snip.app',
     icon=os.path.join(HERE, 'icon.icns'),
-    bundle_identifier='com.myadblocker.app',
+    bundle_identifier='com.snip.desktop',
     info_plist={
-        'CFBundleShortVersionString': '1.0.0',
+        'CFBundleName': 'Snip',
+        'CFBundleDisplayName': 'Snip',
+        'CFBundleShortVersionString': '1.1.0',
+        'CFBundleVersion': '1.1.0',
+        'NSHumanReadableCopyright': 'Snip: cut out ads and trackers.',
         'NSHighResolutionCapable': True,
     },
 )

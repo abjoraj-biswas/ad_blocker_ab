@@ -5,8 +5,8 @@ pystray. The menu is identical on both platforms:
     Protection: ON / OFF   (status, greyed out)
     Enable protection
     Disable protection
-    Open MyAdBlocker       (default item: left-click on Windows)
-    Quit
+    Open Snip              (default item: left-click on Windows)
+    Quit Snip
 
 The icon is in colour while protection is on and grey while it's off. The
 platform subclasses (desktop-mac/menubar.py, desktop-windows/tray.py) only
@@ -51,10 +51,10 @@ class StatusIcon:
             Item("Enable protection", lambda: on_enable(), enabled=lambda _: not self._is_enabled()),
             Item("Disable protection", lambda: on_disable(), enabled=lambda _: self._is_enabled()),
             pystray.Menu.SEPARATOR,
-            Item("Open MyAdBlocker", lambda: on_open(), default=True),
-            Item("Quit", lambda: on_quit()),
+            Item("Open Snip", lambda: on_open(), default=True),
+            Item("Quit Snip", lambda: on_quit()),
         )
-        self.icon = pystray.Icon("MyAdBlocker", self.current_image(), "MyAdBlocker", menu)
+        self.icon = pystray.Icon("Snip", self.current_image(), "Snip", menu)
 
     def current_image(self) -> Image.Image:
         return self._img_on if self._is_enabled() else self._img_off

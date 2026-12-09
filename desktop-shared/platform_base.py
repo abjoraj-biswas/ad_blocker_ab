@@ -20,8 +20,11 @@ Safety rules for the hosts file, enforced here for every platform:
   * after writing, the file is read back. If it doesn't match (antivirus
     reverted it), we raise HostsVerifyError instead of claiming success.
 
-Set MYADBLOCKER_HOSTS=/some/file to point any platform at a copy of the hosts
-file (tests, dry runs).
+Set SNIP_HOSTS=/some/file to point any platform at a copy of the hosts file
+(tests, dry runs). The old MYADBLOCKER_HOSTS is still accepted.
+
+Upgrading from MyAdBlocker (the name before v1.1.0): the legacy_* methods
+below find what the old app left behind; migration.py uses them.
 """
 from __future__ import annotations
 
@@ -33,7 +36,11 @@ import tempfile
 import time
 from pathlib import Path
 
-APP_NAME = "MyAdBlocker"
+import legacy
+
+APP_NAME = "Snip"
+APP_VERSION = "1.1.0"
+TAGLINE = "Snip: cut out ads and trackers."
 SHARED_DIR = Path(__file__).resolve().parent
 
 
@@ -47,6 +54,10 @@ class PrivilegeCancelled(Exception):
 
 class HostsWriteError(Exception):
     """Writing the hosts file failed. The original is left untouched."""
+
+
+class DnsFilterError(Exception):
+    """The DNS filter couldn't be switched on or off. Nothing was changed."""
 
 
 class HostsVerifyError(HostsWriteError):
@@ -67,7 +78,7 @@ class Platform:
     device_name = "this computer"          # "this Mac" / "this PC"
     tray_place = "tray"                    # "menu bar" / "system tray"
     autostart_title = "Start at login"
-    autostart_description = "Open MyAdBlocker when you log in."
+    autostart_description = "Open Snip when you log in."
     # Shown under "Update blocklists automatically".
     update_hint = "Download fresh lists every 7 days."
     cancelled_message = "The admin prompt was cancelled. Nothing was changed."
@@ -84,30 +95,83 @@ class Platform:
         return Path("/etc/hosts")
 
     def hosts_path(self) -> Path:
-        override = os.environ.get("MYADBLOCKER_HOSTS")
+        override = os.environ.get("SNIP_HOSTS") or os.environ.get(legacy.OLD_HOSTS_ENV)
         return Path(override) if override else self.default_hosts_path()
 
     def backup_path(self) -> Path:
         """Backup of the ORIGINAL hosts file, made before our first change."""
         hp = self.hosts_path()
-        return hp.with_name(hp.name + ".myadblocker.bak")
+        return hp.with_name(hp.name + ".snip.bak")
+
+    def legacy_backup_path(self) -> Path:
+        """The backup MyAdBlocker made (hosts + legacy.OLD_BACKUP_SUFFIX). If it exists and
+        ours doesn't, it IS the original: it's copied to the new name (and
+        kept) at the next write, and used for Restore until then."""
+        hp = self.hosts_path()
+        return hp.with_name(hp.name + legacy.OLD_BACKUP_SUFFIX)
+
+    def existing_backup(self) -> Path | None:
+        for bk in (self.backup_path(), self.legacy_backup_path()):
+            if bk.exists():
+                return bk
+        return None
 
     def config_base(self) -> Path:
         """Parent folder of the app's settings folder."""
         return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
 
     def data_dir(self) -> Path:
-        d = self.config_base() / APP_NAME
+        # SNIP_DATA_DIR: set for the DNS filter service, which runs as
+        # root/SYSTEM but must use the signed-in user's folder.
+        override = os.environ.get("SNIP_DATA_DIR")
+        d = Path(override) if override else self.config_base() / APP_NAME
         d.mkdir(parents=True, exist_ok=True)
         return d
 
     def log_dir(self) -> Path:
-        d = self.data_dir() / "logs"
+        override = os.environ.get("SNIP_LOG_DIR")
+        d = Path(override) if override else self.default_log_dir()
         d.mkdir(parents=True, exist_ok=True)
         return d
 
+    def default_log_dir(self) -> Path:
+        return self.data_dir() / "logs"
+
     def log_file(self) -> Path:
-        return self.log_dir() / "myadblocker.log"
+        return self.log_dir() / "snip.log"
+
+    # ---- upgrading from MyAdBlocker ------------------------------------------
+    def legacy_data_dir(self) -> Path:
+        """MyAdBlocker's settings/statistics folder (never created here)."""
+        return self.config_base() / legacy.OLD_NAME
+
+    def legacy_instance_running(self) -> bool:
+        """True if an old MyAdBlocker copy is running (it holds its lock)."""
+        path = self.legacy_data_dir() / "app.lock"
+        if not path.exists():
+            return False
+        try:
+            with open(path, "a+") as f:
+                if sys.platform.startswith("win"):
+                    import msvcrt
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+            return False
+        except OSError:
+            return True
+
+    def migrate_legacy_autostart(self) -> bool:
+        """Replace MyAdBlocker's start-at-login entry with Snip's. Returns
+        True if the old one existed (so start at login is on)."""
+        return False
+
+    def legacy_app_paths(self) -> list[Path]:
+        """Old MyAdBlocker app copies the user may want to delete."""
+        return []
 
     def resource_path(self, rel: str) -> Path:
         """Find a bundled resource such as "assets/mark.png".
@@ -165,7 +229,7 @@ class Platform:
     @staticmethod
     def fsynced_temp(data: bytes, directory: str | None = None) -> str:
         """Write `data` to a new temp file, fsync it, return its path."""
-        fd, tmp = tempfile.mkstemp(prefix="myadblocker-", suffix=".hosts", dir=directory)
+        fd, tmp = tempfile.mkstemp(prefix="snip-", suffix=".hosts", dir=directory)
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
@@ -178,7 +242,12 @@ class Platform:
 
     def ensure_backup(self, path: Path) -> None:
         backup = self.backup_path()
-        if path.exists() and not backup.exists():
+        if backup.exists():
+            return
+        old = self.legacy_backup_path()
+        if old.exists():
+            shutil.copy2(old, backup)  # MyAdBlocker's backup is the original; keep it too
+        elif path.exists():
             shutil.copy2(path, backup)
 
     def direct_write(self, path: Path, data: bytes) -> None:
@@ -209,13 +278,14 @@ class Platform:
                 time.sleep(delay)
 
     def has_backup(self) -> bool:
-        return self.backup_path().exists()
+        return self.existing_backup() is not None
 
     def restore_backup(self) -> None:
-        """Put the original hosts file (from before MyAdBlocker) back."""
-        bk = self.backup_path()
-        if not bk.exists():
-            raise FileNotFoundError(f"No backup found at {bk}")
+        """Put the original hosts file (from before Snip, or before
+        MyAdBlocker) back."""
+        bk = self.existing_backup()
+        if bk is None:
+            raise FileNotFoundError(f"No backup found at {self.backup_path()}")
         self.write_hosts(bk.read_bytes().decode("utf-8", errors="surrogateescape"))
 
     def flush_dns(self) -> None:
@@ -234,6 +304,87 @@ class Platform:
 
     def set_autostart(self, enabled: bool) -> None:
         raise NotImplementedError("Start at login isn't supported on this platform.")
+
+    # ---- DNS filter (Settings → Blocking method) -----------------------------
+    # The filter itself is shared (dns_filter.py / dns_service.py); the
+    # platform installs it as a system service and points the system DNS at
+    # 127.0.0.1. See desktop-mac/platform_mac.py and platform_windows.py.
+    supports_dns_filter = False
+    dns_prompt_note = ""  # e.g. "macOS will ask for your password."
+
+    def dns_original_path(self) -> Path:
+        """The DNS settings from before the filter was switched on."""
+        return self.data_dir() / "dns_original.json"
+
+    def service_command(self) -> list[str]:
+        """Command that runs the DNS filter service."""
+        if getattr(sys, "frozen", False):
+            return [sys.executable, "--dns-service"]
+        return [sys.executable, str((self.app_dir or SHARED_DIR) / "main.py"), "--dns-service"]
+
+    def dns_filter_installed(self) -> bool:
+        return False
+
+    def enable_dns_filter(self, hosts_text: str | None = None) -> None:
+        """Install + start the service, wait until it answers, then point the
+        system DNS at it. `hosts_text`, if given, is written to the hosts file
+        in the same step (to take our section out). On any failure, nothing
+        is left changed and DnsFilterError is raised."""
+        raise DnsFilterError("The DNS filter isn't available on this platform.")
+
+    def disable_dns_filter(self, hosts_text: str | None = None) -> None:
+        """Restore the original DNS settings, then stop and remove the service."""
+        raise DnsFilterError("The DNS filter isn't available on this platform.")
+
+    def upstream_dns(self) -> list[str]:
+        """The real DNS servers to forward to (never 127.0.0.1)."""
+        servers = []
+        try:
+            for line in Path("/etc/resolv.conf").read_text().splitlines():
+                parts = line.split()
+                if len(parts) >= 2 and parts[0] == "nameserver":
+                    servers.append(parts[1])
+        except OSError:
+            pass
+        return servers
+
+    # ---- Chrome bridge (native messaging host) -------------------------------
+    def native_host_path(self) -> str:
+        """The program Chrome starts to deliver statistics."""
+        if getattr(sys, "frozen", False):
+            return sys.executable
+        return str(self.native_host_wrapper())
+
+    def native_host_wrapper(self) -> Path:
+        """From source, Chrome needs one executable file: a tiny wrapper script."""
+        main = (self.app_dir or SHARED_DIR) / "main.py"
+        path = self.data_dir() / "native-host.sh"
+        path.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{main}" --native-host "$@"\n')
+        path.chmod(0o755)
+        return path
+
+    def native_host_manifest_dirs(self) -> list[Path]:
+        return []
+
+    def register_native_host(self) -> list[Path]:
+        """Tell Chrome (and Edge, Brave, Chromium) where the bridge is.
+        Per-user, no admin needed. Returns the manifest files written."""
+        import json
+        import native_host
+        written = []
+        data = json.dumps(native_host.manifest(self.native_host_path()), indent=2)
+        for d in self.native_host_manifest_dirs():
+            d.mkdir(parents=True, exist_ok=True)
+            f = d / f"{native_host.HOST_NAME}.json"
+            if not f.exists() or f.read_text() != data:
+                f.write_text(data)
+            written.append(f)
+        return written
+
+    def unregister_native_host(self) -> None:
+        import native_host
+        for d in self.native_host_manifest_dirs():
+            (d / f"{native_host.HOST_NAME}.json").unlink(missing_ok=True)
 
     # ---- single instance ---------------------------------------------------
     _lock_handle = None

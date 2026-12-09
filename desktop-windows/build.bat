@@ -1,12 +1,12 @@
 @echo off
-REM Build dist\MyAdBlocker\MyAdBlocker.exe (Windows).
+REM Build dist\Snip\Snip.exe (Windows).
 REM
 REM   build.bat
 REM
 REM Needs Python 3.10+ from python.org (with "tcl/tk" ticked, the default).
 REM Override the interpreter with:  set PYTHON=C:\path\to\python.exe
 REM To also build the installer, install Inno Setup 6 and run:
-REM   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\MyAdBlocker.iss
+REM   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\Snip.iss
 setlocal
 cd /d "%~dp0"
 
@@ -28,15 +28,15 @@ echo ==^> Running tests (shared + Windows)
 echo ==^> Generating icons
 %VPY% make_icons.py || goto :error
 
-echo ==^> Building MyAdBlocker.exe
+echo ==^> Building Snip.exe
 if exist build rmdir /s /q build
 if exist dist rmdir /s /q dist
 REM The spec = --windowed --uac-admin --icon icon.ico, plus ..\desktop-shared bundled in.
-%VPY% -m PyInstaller --noconfirm --clean MyAdBlocker.spec || goto :error
+%VPY% -m PyInstaller --noconfirm --clean Snip.spec || goto :error
 
 echo.
-echo Done: %CD%\dist\MyAdBlocker\MyAdBlocker.exe
-echo Installer: run Inno Setup on installer\MyAdBlocker.iss
+echo Done: %CD%\dist\Snip\Snip.exe
+echo Installer: run Inno Setup on installer\Snip.iss
 exit /b 0
 
 :error

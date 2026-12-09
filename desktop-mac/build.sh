@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build dist/MyAdBlocker.app (macOS).
+# Build dist/Snip.app (macOS).
 #
 #   ./build.sh
 #
@@ -31,16 +31,16 @@ $VPY -m pytest -q tests
 echo "==> Generating icons"
 $VPY make_icons.py
 
-echo "==> Building MyAdBlocker.app"
+echo "==> Building Snip.app"
 rm -rf build dist
 # The spec bundles ../desktop-shared too, so the .app is self-contained.
-$VPY -m PyInstaller --noconfirm --clean MyAdBlocker.spec
+$VPY -m PyInstaller --noconfirm --clean Snip.spec
 
 echo "==> Ad-hoc code signing"
 # Not notarized (that needs a paid Apple Developer ID), so on first launch
 # macOS will say the developer is unidentified: right-click the app → Open.
-codesign --force --deep --sign - dist/MyAdBlocker.app
+codesign --force --deep --sign - dist/Snip.app
 
 echo
-echo "Done: $(pwd)/dist/MyAdBlocker.app"
+echo "Done: $(pwd)/dist/Snip.app"
 echo "Drag it to /Applications, then right-click → Open the first time."

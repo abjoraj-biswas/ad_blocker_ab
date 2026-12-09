@@ -93,7 +93,7 @@ function wireImportExport() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `myadblocker-settings-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `snip-settings-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       toast('Settings exported');
@@ -107,6 +107,7 @@ function wireImportExport() {
     e.target.value = ''; // allow importing the same file twice
     if (!file) return;
     try {
+      // Also accepts myadblocker-settings-*.json files exported before the rename.
       const data = JSON.parse(await file.text());
       const result = await send('importSettings', { data });
       await load();
@@ -139,21 +140,63 @@ function wireMisc() {
       toast(err.message, true);
     }
   });
-
-  // Highlight the sidebar link for the section in view.
-  const links = [...document.querySelectorAll('nav a')];
-  const observer = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        links.forEach((a) => a.classList.toggle('active', a.hash === `#${entry.target.id}`));
-      }
-    },
-    { rootMargin: '-30% 0px -60% 0px' }
-  );
-  document.querySelectorAll('.panel').forEach((p) => observer.observe(p));
 }
 
+/* Sidebar tabs --------------------------------------------------------------
+ * One section at a time. The URL hash (#allowlist, #custom, #stats, #backup)
+ * says which; the panels' ids are "panel-…", so the hash never matches an
+ * element and the browser never scrolls. Clicking a tab link sets the hash,
+ * and `hashchange` (clicks, back/forward, edited URL) shows the section. */
+const TABS = ['allowlist', 'custom', 'stats', 'backup'];
+
+function tabFromHash() {
+  const key = decodeURIComponent(location.hash.slice(1)).toLowerCase();
+  return TABS.includes(key) ? key : TABS[0];
+}
+
+function showTab(key) {
+  for (const k of TABS) {
+    const on = k === key;
+    const tab = $(`tab-${k}`);
+    tab.setAttribute('aria-selected', String(on));
+    tab.classList.toggle('active', on);
+    tab.tabIndex = on ? 0 : -1;
+    $(`panel-${k}`).hidden = !on;
+    document.querySelector(`.page-head [data-desc="${k}"]`).hidden = !on;
+  }
+  const name = $(`tab-${key}`).textContent.trim();
+  $('pageTitle').textContent = name;
+  document.title = `Snip · ${name}`;
+}
+
+function wireTabs() {
+  const tabs = TABS.map((k) => $(`tab-${k}`));
+  document.querySelector('nav[role="tablist"]').addEventListener('keydown', (e) => {
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    let next = null;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') next = (i + 1) % tabs.length;
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = tabs.length - 1;
+    else if (e.key === ' ' || e.key === 'Spacebar') {
+      e.preventDefault(); // don't scroll; open it like Enter does
+      tabs[i].click();
+      return;
+    }
+    if (next === null) return;
+    e.preventDefault();
+    tabs.forEach((t, j) => { t.tabIndex = j === next ? 0 : -1; });
+    tabs[next].focus();
+  });
+  // Show the tab at once on click; the link then sets the hash (a history
+  // entry), and hashchange covers back/forward and edited URLs.
+  tabs.forEach((t, j) => t.addEventListener('click', () => showTab(TABS[j])));
+  window.addEventListener('hashchange', () => showTab(tabFromHash()));
+  showTab(tabFromHash());
+}
+
+wireTabs();
 wireAddForms();
 wireImportExport();
 wireMisc();

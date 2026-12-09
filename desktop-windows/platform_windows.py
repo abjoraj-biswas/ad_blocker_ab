@@ -2,18 +2,28 @@
 platform_windows.py: Windows implementation of platform_base.Platform.
 
 * hosts file: C:\\Windows\\System32\\drivers\\etc\\hosts
-  (backup: hosts.myadblocker.bak next to it)
+  (backup: hosts.snip.bak next to it)
 * The app runs as administrator: the built .exe asks via UAC at launch
   (PyInstaller uac_admin). From source, main.py relaunches itself elevated
   with ShellExecuteW "runas". Writes are then direct: temp file + os.replace.
   A read-only attribute on the hosts file is cleared for the write and put
   back afterwards.
 * After every change: `ipconfig /flushdns`, run hidden (CREATE_NO_WINDOW).
-* Start with Windows: a Task Scheduler task "MyAdBlocker" that runs at logon
+* Start with Windows: a Task Scheduler task "Snip" that runs at logon
   with highest privileges, so there's no UAC prompt at every boot.
-* Settings: %APPDATA%\\MyAdBlocker   Logs: %LOCALAPPDATA%\\MyAdBlocker\\logs
+* Settings: %APPDATA%\\Snip   Logs: %LOCALAPPDATA%\\Snip\\logs
 * Fonts: DM Sans loaded for this process only (AddFontResourceExW, FR_PRIVATE).
 * Dark title bar (DwmSetWindowAttribute) and per-monitor DPI awareness.
+* DNS filter (optional): a scheduled task "Snip DNS" runs the filter
+  as SYSTEM at boot (restarted if it stops) on 127.0.0.1/::1:53, and each
+  physical adapter's DNS is set to it with Set-DnsClientServerAddress. The
+  original settings are saved and restored when it's switched off.
+* Chrome bridge: SnipHost.exe (a small console exe without the
+  admin manifest, so Chrome can start it) registered under
+  HKCU\\Software\\<browser>\\NativeMessagingHosts.
+
+Upgrading from MyAdBlocker: its "MyAdBlocker" start-up task is replaced by
+"Snip", and a still-running old copy is found by its mutex.
 
 Every Windows API call goes through `self.windll` and every command through
 `self.run`, so the tests can replace both and run on any OS.
@@ -21,6 +31,7 @@ Every Windows API call goes through `self.windll` and every command through
 from __future__ import annotations
 
 import ctypes
+import json
 import logging
 import os
 import subprocess
@@ -29,14 +40,21 @@ import tempfile
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from platform_base import HostsVerifyError, Platform
+import legacy
+from platform_base import DnsFilterError, HostsVerifyError, Platform
 
 log = logging.getLogger(__name__)
 
 HERE = Path(__file__).resolve().parent
-TASK_NAME = "MyAdBlocker"
-MUTEX_NAME = "Local\\MyAdBlocker.SingleInstance"
-APP_USER_MODEL_ID = "MyAdBlocker.App"
+TASK_NAME = "Snip"
+DNS_TASK_NAME = "Snip DNS"
+HOST_EXE = "SnipHost.exe"
+BROWSER_KEYS = [r"Software\Google\Chrome", r"Software\Microsoft\Edge",
+                r"Software\BraveSoftware\Brave-Browser", r"Software\Chromium"]
+TCPIP_IF = r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces"
+TCPIP6_IF = r"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces"
+MUTEX_NAME = "Local\\Snip.SingleInstance"
+APP_USER_MODEL_ID = "Snip.App"
 
 # Win32 constants
 CREATE_NO_WINDOW = 0x08000000
@@ -44,6 +62,7 @@ FILE_ATTRIBUTE_READONLY = 0x1
 INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF
 FR_PRIVATE = 0x10
 ERROR_ALREADY_EXISTS = 183
+SYNCHRONIZE = 0x00100000
 ERROR_SHARING_VIOLATION = 32
 ASFW_ANY = -1
 SW_RESTORE = 9
@@ -61,7 +80,7 @@ DEFENDER_HELP = (
     "\"SettingsModifier:Win32/HostsFileHijack\") and choose Actions → Allow on device.\n"
     "   Or: Virus & threat protection settings → Exclusions → Add an exclusion → File, "
     "and pick {hosts}\n"
-    "3. Come back to MyAdBlocker and try again."
+    "3. Come back to Snip and try again."
 )
 
 
@@ -76,7 +95,7 @@ def task_xml(command: list[str], user: str) -> str:
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Starts MyAdBlocker in the system tray when you sign in.</Description>
+    <Description>Starts Snip in the system tray when you sign in.</Description>
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger>
@@ -121,23 +140,95 @@ def task_xml(command: list[str], user: str) -> str:
 """
 
 
+def dns_task_xml(command: list[str]) -> str:
+    """The DNS filter service: SYSTEM, at boot, restarted every minute if it
+    stops, never killed for running too long."""
+    exe, args = command[0], subprocess.list2cmdline(command[1:])
+    return f"""<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>Snip DNS filter: blocks ad domains and counts blocked lookups (this PC only).</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <BootTrigger><Enabled>true</Enabled></BootTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>S-1-5-18</UserId>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <RestartOnFailure>
+      <Interval>PT1M</Interval>
+      <Count>999</Count>
+    </RestartOnFailure>
+    <Priority>4</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{escape(exe)}</Command>
+      <Arguments>{escape(args)}</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+"""
+
+
+def ps_quote(s: str) -> str:
+    """A PowerShell single-quoted string literal."""
+    return "'" + s.replace("'", "''") + "'"
+
+
+def split_servers(value: str) -> list[str]:
+    """Registry NameServer / DhcpNameServer: comma- or space-separated."""
+    return [x for x in value.replace(",", " ").split() if x]
+
+
 class WindowsPlatform(Platform):
     name = "Windows"
     device_name = "this PC"
     tray_place = "system tray"
     autostart_title = "Start with Windows"
-    autostart_description = ("Open MyAdBlocker in the system tray when you sign in "
+    autostart_description = ("Open Snip in the system tray when you sign in "
                              "(a Task Scheduler task, so there's no UAC prompt).")
     update_hint = "Download fresh lists every 7 days and apply them automatically."
     cancelled_message = "The administrator prompt was cancelled. Nothing was changed."
     fallback_font = "Segoe UI"
     mono_font = "Consolas"
 
-    def __init__(self, app_dir: Path | str | None = HERE, windll=None, run=None) -> None:
+    def __init__(self, app_dir: Path | str | None = HERE, windll=None, run=None,
+                 registry=None, sleep=None) -> None:
         super().__init__(app_dir)
         self._windll = windll
         self.run = run or subprocess.run
+        self._registry = registry
+        self.sleep = sleep or __import__("time").sleep
         self._mutex = None
+
+    @property
+    def registry(self):
+        """winreg (only exists on Windows); tests pass a fake."""
+        if self._registry is None:
+            import winreg
+            self._registry = winreg
+        return self._registry
 
     @property
     def windll(self):
@@ -153,9 +244,9 @@ class WindowsPlatform(Platform):
     def config_base(self) -> Path:
         return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
 
-    def log_dir(self) -> Path:
+    def default_log_dir(self) -> Path:
         local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
-        d = local / "MyAdBlocker" / "logs"
+        d = local / "Snip" / "logs"
         d.mkdir(parents=True, exist_ok=True)
         return d
 
@@ -186,7 +277,7 @@ class WindowsPlatform(Platform):
     def ensure_admin(self, argv: list[str]) -> str:
         """'ok' if we may continue, 'relaunched' if an elevated copy was
         started (this one should exit), 'declined' if UAC was refused."""
-        if os.environ.get("MYADBLOCKER_HOSTS") or self.is_admin():
+        if os.environ.get("SNIP_HOSTS") or os.environ.get(legacy.OLD_HOSTS_ENV) or self.is_admin():
             return "ok"
         return "relaunched" if self.relaunch_elevated(argv) else "declined"
 
@@ -250,7 +341,7 @@ class WindowsPlatform(Platform):
             self._schtasks("/Delete", "/TN", TASK_NAME, "/F")  # fine if it didn't exist
             return
         user = f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}".lstrip("\\")
-        fd, xml_path = tempfile.mkstemp(prefix="myadblocker-task-", suffix=".xml")
+        fd, xml_path = tempfile.mkstemp(prefix="snip-task-", suffix=".xml")
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(task_xml(self.launch_command(), user).encode("utf-16"))
@@ -259,6 +350,188 @@ class WindowsPlatform(Platform):
                 raise RuntimeError(f"Task Scheduler refused the task: {(r.stderr or r.stdout).strip()}")
         finally:
             os.unlink(xml_path)
+
+    def migrate_legacy_autostart(self) -> bool:
+        """MyAdBlocker's "MyAdBlocker" task -> Snip's "Snip" task. Only if the
+        old one exists, i.e. start with Windows was on."""
+        try:
+            if self._schtasks("/Query", "/TN", legacy.OLD_WIN_TASK).returncode != 0:
+                return False
+        except OSError:
+            return False
+        self._schtasks("/Delete", "/TN", legacy.OLD_WIN_TASK, "/F")
+        self.set_autostart(True)
+        log.info('Replaced the "%s" start-up task with "%s"', legacy.OLD_WIN_TASK, TASK_NAME)
+        return True
+
+    # ---- DNS filter --------------------------------------------------------
+    supports_dns_filter = True
+
+    def _powershell(self, script: str) -> subprocess.CompletedProcess:
+        return self.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                         "-Command", script], capture_output=True, text=True,
+                        creationflags=CREATE_NO_WINDOW, timeout=60)
+
+    def adapters(self) -> list[dict]:
+        """Physical network adapters (Wi-Fi, Ethernet), connected or not."""
+        r = self._powershell("Get-NetAdapter -Physical | Select-Object ifIndex, Name, InterfaceGuid "
+                             "| ConvertTo-Json -Compress")
+        if r.returncode != 0 or not r.stdout.strip():
+            return []
+        data = json.loads(r.stdout)
+        return data if isinstance(data, list) else [data]
+
+    def _reg_value(self, path: str, name: str) -> str:
+        reg = self.registry
+        try:
+            with reg.OpenKey(reg.HKEY_LOCAL_MACHINE, path) as k:
+                value, _ = reg.QueryValueEx(k, name)
+                return value if isinstance(value, str) else " ".join(value)
+        except OSError:
+            return ""
+
+    def dns_filter_installed(self) -> bool:
+        try:
+            return self._schtasks("/Query", "/TN", DNS_TASK_NAME).returncode == 0
+        except OSError:
+            return False
+
+    def service_command(self) -> list[str]:
+        """The service runs as SYSTEM, so it's told the user's folders explicitly."""
+        if getattr(sys, "frozen", False):
+            base = [sys.executable, "--dns-service"]
+        else:
+            base = [self._python_for_gui(), str(HERE / "main.py"), "--dns-service"]
+        return base + ["--data-dir", str(self.data_dir()), "--log-dir", str(self.log_dir())]
+
+    def _save_original_dns(self, adapters: list[dict]) -> list[dict]:
+        path = self.dns_original_path()
+        saved = json.loads(path.read_text()) if path.exists() else {"adapters": []}
+        known = {a["guid"] for a in saved["adapters"]}
+        for a in adapters:
+            guid = a["InterfaceGuid"]
+            if guid in known:
+                continue  # an earlier save holds the real originals
+            v4 = self._reg_value(rf"{TCPIP_IF}\{guid}", "NameServer")
+            v6 = self._reg_value(rf"{TCPIP6_IF}\{guid}", "NameServer")
+            ours = {"127.0.0.1", "::1"}
+            saved["adapters"].append({"index": a["ifIndex"], "name": a["Name"], "guid": guid,
+                                      "v4": [x for x in split_servers(v4) if x not in ours],
+                                      "v6": [x for x in split_servers(v6) if x not in ours]})
+        path.write_text(json.dumps(saved, indent=2))
+        return saved["adapters"]
+
+    def _wait_for_filter(self, seconds: float = 15) -> bool:
+        import dns_filter
+        for _ in range(int(seconds / 0.5)):
+            if dns_filter.health_check(timeout=0.5):
+                return True
+            self.sleep(0.5)
+        return False
+
+    def enable_dns_filter(self, hosts_text: str | None = None) -> None:
+        adapters = self.adapters()
+        if not adapters:
+            raise DnsFilterError("No network adapter was found to apply the DNS filter to.")
+        self._save_original_dns(adapters)
+        # 1) the service
+        fd, xml_path = tempfile.mkstemp(prefix="snip-dns-", suffix=".xml")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(dns_task_xml(self.service_command()).encode("utf-16"))
+            r = self._schtasks("/Create", "/TN", DNS_TASK_NAME, "/XML", xml_path, "/F")
+            if r.returncode != 0:
+                raise DnsFilterError(f"Task Scheduler refused the DNS filter task: "
+                                     f"{(r.stderr or r.stdout).strip()}")
+        finally:
+            os.unlink(xml_path)
+        self._schtasks("/Run", "/TN", DNS_TASK_NAME)
+        # 2) only once it answers, point the adapters at it
+        if not self._wait_for_filter():
+            self._schtasks("/End", "/TN", DNS_TASK_NAME)
+            self._schtasks("/Delete", "/TN", DNS_TASK_NAME, "/F")
+            raise DnsFilterError("The DNS filter didn't start (is another program using port 53?), "
+                                 "so your DNS settings were left unchanged.")
+        idx = ",".join(str(int(a["ifIndex"])) for a in adapters)
+        r = self._powershell(f"foreach ($i in @({idx})) {{ Set-DnsClientServerAddress -InterfaceIndex $i "
+                             "-ServerAddresses ('127.0.0.1','::1') }")
+        if r.returncode != 0:
+            self.disable_dns_filter()
+            raise DnsFilterError(f"Windows refused the DNS change: {(r.stderr or r.stdout).strip()}")
+        if hosts_text is not None:
+            self.write_hosts(hosts_text)
+        self.flush_dns()
+
+    def disable_dns_filter(self, hosts_text: str | None = None) -> None:
+        path = self.dns_original_path()
+        saved = json.loads(path.read_text())["adapters"] if path.exists() else [
+            {"index": a["ifIndex"], "v4": [], "v6": []} for a in self.adapters()]
+        lines = []
+        for a in saved:  # DNS first, so names resolve again right away
+            servers = a.get("v4", []) + a.get("v6", [])
+            if servers:
+                lst = ",".join(ps_quote(x) for x in servers)
+                lines.append(f"Set-DnsClientServerAddress -InterfaceIndex {int(a['index'])} "
+                             f"-ServerAddresses @({lst})")
+            else:
+                lines.append(f"Set-DnsClientServerAddress -InterfaceIndex {int(a['index'])} "
+                             "-ResetServerAddresses")
+        if lines:
+            r = self._powershell("; ".join(f"try {{ {ln} -ErrorAction Stop }} catch {{ }}" for ln in lines))
+            if r.returncode != 0:
+                log.warning("Restoring DNS reported: %s", (r.stderr or r.stdout).strip())
+        self._schtasks("/End", "/TN", DNS_TASK_NAME)
+        self._schtasks("/Delete", "/TN", DNS_TASK_NAME, "/F")
+        path.unlink(missing_ok=True)
+        if hosts_text is not None:
+            self.write_hosts(hosts_text)
+        self.flush_dns()
+
+    def upstream_dns(self) -> list[str]:
+        """Static DNS servers the user had before, otherwise what DHCP offers
+        each adapter (re-read every 30 s, so it follows network changes)."""
+        path = self.dns_original_path()
+        saved = json.loads(path.read_text())["adapters"] if path.exists() else []
+        static = [x for a in saved for x in a.get("v4", []) + a.get("v6", [])]
+        if static:
+            return static
+        dhcp: list[str] = []
+        for a in saved:
+            for x in split_servers(self._reg_value(rf"{TCPIP_IF}\{a['guid']}", "DhcpNameServer")):
+                if x not in dhcp:
+                    dhcp.append(x)
+        return dhcp
+
+    # ---- Chrome bridge -----------------------------------------------------
+    def native_host_path(self) -> str:
+        if getattr(sys, "frozen", False):
+            return str(Path(sys.executable).with_name(HOST_EXE))
+        bat = self.data_dir() / "native-host.bat"
+        # python.exe (not pythonw): Chrome talks to the host over stdin/stdout.
+        bat.write_text(f'@echo off\r\n"{sys.executable}" "{HERE / "main.py"}" --native-host %*\r\n', newline="")
+        return str(bat)
+
+    def native_host_manifest_dirs(self) -> list[Path]:
+        return [self.data_dir() / "native-host"]
+
+    def register_native_host(self) -> list[Path]:
+        written = super().register_native_host()
+        import native_host
+        reg = self.registry
+        for key in BROWSER_KEYS:
+            with reg.CreateKey(reg.HKEY_CURRENT_USER, rf"{key}\NativeMessagingHosts\{native_host.HOST_NAME}") as k:
+                reg.SetValueEx(k, "", 0, reg.REG_SZ, str(written[0]))
+        return written
+
+    def unregister_native_host(self) -> None:
+        super().unregister_native_host()
+        import native_host
+        reg = self.registry
+        for key in BROWSER_KEYS:
+            try:
+                reg.DeleteKey(reg.HKEY_CURRENT_USER, rf"{key}\NativeMessagingHosts\{native_host.HOST_NAME}")
+            except OSError:
+                pass
 
     # ---- single instance ---------------------------------------------------
     def acquire_instance_lock(self) -> bool:
@@ -269,6 +542,18 @@ class WindowsPlatform(Platform):
             self.windll.user32.AllowSetForegroundWindow(ASFW_ANY)
             return False
         return True
+
+    def legacy_instance_running(self) -> bool:
+        """An old MyAdBlocker copy holds its own mutex while it runs."""
+        try:
+            k32 = self.windll.kernel32
+            handle = k32.OpenMutexW(SYNCHRONIZE, False, legacy.OLD_WIN_MUTEX)
+        except Exception:  # noqa: BLE001
+            return False
+        if handle:
+            k32.CloseHandle(handle)
+            return True
+        return False
 
     def _hwnd(self, app) -> int:
         # Tk's toplevel frame is a child of the real window that has the title bar.
@@ -345,7 +630,7 @@ class WindowsPlatform(Platform):
         if isinstance(exc, (PermissionError, HostsVerifyError)):
             if not self.is_admin():
                 return ("Administrator rights needed",
-                        "MyAdBlocker must run as administrator to change the hosts file. "
+                        "Snip must run as administrator to change the hosts file. "
                         "Close it and open it again, then choose Yes in the Windows prompt.")
             return "Windows blocked the change", DEFENDER_HELP.format(hosts=hosts)
         return None

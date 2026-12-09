@@ -1,7 +1,7 @@
 {
-  "name": "myadblocker-extension",
+  "name": "snip-extension",
   "private": true,
-  "description": "Dev scripts for the MyAdBlocker Chrome extension. No runtime dependencies.",
+  "description": "Dev scripts for the Snip Chrome extension. No runtime dependencies.",
   "type": "module",
   "scripts": {
     "rules": "node scripts/build-rules.js",
