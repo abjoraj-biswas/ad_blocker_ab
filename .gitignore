@@ -3,11 +3,13 @@ __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
-# PyInstaller
-desktop-app/build/
-desktop-app/dist/
-desktop-app/*.spec
-desktop-app/icon.iconset/
+# PyInstaller output (the .spec files ARE tracked: they bundle desktop-shared)
+desktop-mac/build/
+desktop-mac/dist/
+desktop-windows/build/
+desktop-windows/dist/
+# Inno Setup output
+desktop-windows/installer/Output/
 # OS
 .DS_Store
 

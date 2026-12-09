@@ -1,0 +1,7 @@
+# MyAdBlocker for macOS (shared code: ../desktop-shared)
+customtkinter>=5.2.2      # modern Tk widgets
+pystray>=0.19.5           # menu bar (macOS) / system tray (Windows) icon; pulls in pyobjc on macOS
+Pillow>=10.0              # icon rendering
+certifi>=2024.2.2         # CA certificates for HTTPS downloads (python.org Python on macOS ships none)
+pyinstaller>=6.10         # packaging into MyAdBlocker.app / MyAdBlocker.exe
+pytest>=8.0               # unit tests
