@@ -1,7 +1,15 @@
 # Snip
 
 **Snip: cut out ads and trackers.** A personal ad blocker: a Chrome extension plus a desktop
-app for **macOS** and **Windows**. Version 1.2.0 (extension) / 1.3.1 (desktop apps).
+app for **macOS** and **Windows**. **Current version: 1.4.0** (extension and apps).
+
+## Download
+
+**[Get the latest version](https://github.com/abjoraj-biswas/snip/releases/latest)** for Chrome,
+Mac (Apple chip) and Windows 10/11. The release page has the install steps, and
+[CHANGELOG.md](CHANGELOG.md) lists what changed in each version.
+
+## What's in this repository
 
 | Part | What it blocks | How |
 |---|---|---|
@@ -24,7 +32,7 @@ name, and upgrading keeps everything. What happens automatically:
 | **Start at login** | If it was on, the old LaunchAgent `com.myadblocker.app` (macOS) or the scheduled task **MyAdBlocker** (Windows) is removed and Snip's (`com.snip.desktop` / **Snip**) is created. |
 | **Old copy still running** | Snip says so and asks you to quit MyAdBlocker first. |
 | **Old app still installed** | macOS: if `MyAdBlocker.app` is still in Applications, Snip says once that it can go to the Bin. Windows: the Snip installer **upgrades** the old install (same AppId, one entry in Installed apps), closes the old app, and removes `C:\Program Files\MyAdBlocker` and its shortcuts. |
-| **Chrome extension** | Same extension ID, same storage: your allowlist, custom rules and counters stay. Settings files exported as `myadblocker-settings-*.json` still import. |
+| **Chrome extension** | MyAdBlocker 1.0 had no fixed extension ID, so Chrome sees Snip as a new extension: export the settings in MyAdBlocker and import them in Snip (Backup). Lists and the total count come with it, and `myadblocker-settings-*.json` files import as they are. Updates between Snip versions keep everything. |
 | **Command line** | `SNIP_HOSTS` replaces `MYADBLOCKER_HOSTS`; the old variable still works for now. |
 
 The old logs (`~/Library/Logs/MyAdBlocker`, `%LOCALAPPDATA%\MyAdBlocker`) and the old data
@@ -59,7 +67,9 @@ adblocker/
   desktop-windows/    main.py, platform_windows.py, tray.py, make_icons.py,
                       build.bat, Snip.spec, requirements.txt,
                       installer/Snip.iss, tests/
-  .github/workflows/  build-windows.yml, build-mac.yml (GitHub Actions)
+  scripts/            bump-version.mjs (one version number everywhere)
+  release/            release notes and the release page's screenshots
+  .github/workflows/  build-mac.yml, build-windows.yml, build-extension.yml, release.yml
 ```
 
 Each app's `main.py` is a few lines: it makes `../desktop-shared` importable (when run from
@@ -391,8 +401,9 @@ generates the icons, builds **`desktop-mac/dist/Snip.app`** from `Snip.spec` and
 ad-hoc signs it. Drag it to **/Applications**. (GitHub Actions also builds it: see section 6.)
 
 **First launch: "unidentified developer".** The app isn't notarized (that needs a paid Apple
-Developer account). **Right-click (or Control-click) the app → Open → Open.** If you still get
-a warning, go to **System Settings → Privacy & Security** and click **Open Anyway**. Only once.
+Developer account). Open it once, close the warning, then go to **System Settings → Privacy &
+Security** and click **Open Anyway**. On macOS 14 or older, right-click the app → **Open** also
+works. Only once.
 
 ### Where things are stored (macOS)
 
@@ -471,7 +482,7 @@ sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
    "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\Snip.iss
    ```
 
-   → `desktop-windows\installer\Output\Snip-Setup.exe`
+   → `desktop-windows\installer\Output\Snip-Setup-v<version>.exe`
 
 Run from source instead: `cd adblocker\desktop-windows`, `py -3 -m venv .venv`,
 `.venv\Scripts\python -m pip install -r requirements.txt`, `.venv\Scripts\python main.py`.
@@ -481,12 +492,12 @@ Run from source instead: `cd adblocker\desktop-windows`, `py -3 -m venv .venv`,
 Push the repo to GitHub. The **Build Windows app** workflow (`.github/workflows/build-windows.yml`)
 runs on every push, or by hand from **Actions → Build Windows app → Run workflow**. It runs the
 tests, builds with PyInstaller, smoke-tests the `.exe` on a copy of the hosts file, builds the
-installer with Inno Setup, and uploads **Snip-Setup.exe**. Download it from the run's
-page under **Artifacts** (it comes zipped; unzip it).
+installer with Inno Setup, and uploads the installer and the portable zip. Download them from the
+run's page under **Artifacts → Snip-Windows**.
 
 ### Install on Windows
 
-1. Run **Snip-Setup.exe**. Windows SmartScreen may say *"Windows protected your PC"*
+1. Run **Snip-Setup-v….exe** from the [latest release](https://github.com/abjoraj-biswas/snip/releases/latest). Windows SmartScreen may say *"Windows protected your PC"*
    because the installer isn't code-signed: click **More info → Run anyway**.
 2. Choose whether you want a desktop shortcut. You get a Start Menu entry either way.
 3. Start Snip and click **Yes** in the UAC prompt (every launch, except when it starts
@@ -587,10 +598,49 @@ SNIP_HOSTS=/tmp/hosts-test .venv/bin/python main.py
 
 **GitHub Actions** (`.github/workflows/`), on every push and by hand (*Run workflow*):
 
+- `build-mac.yml` (macos-latest): `build.sh` (tests included) → artifact **Snip-macOS**.
 - `build-windows.yml` (windows-latest): tests → PyInstaller → Inno Setup → artifact
-  **Snip-Setup**.
-- `build-mac.yml` (macos-latest): `build.sh` (tests included) → artifact **Snip-mac**
-  (`Snip-mac.zip`). Same "unidentified developer" step on first launch.
+  **Snip-Windows** (installer and portable zip).
+- `build-extension.yml` (ubuntu-latest): validation, unit and browser tests → artifact
+  **Snip-Chrome-extension**.
+- `release.yml`: on a `v*` tag, runs the three above and creates a draft release (section 7).
+
+---
+
+## 7. How to make a release
+
+The example is 1.5.0.
+
+1. **Set the version** in all files at once:
+
+   ```bash
+   node scripts/bump-version.mjs 1.5.0
+   ```
+2. **Write about it:** add `## [1.5.0] - <date>` to `CHANGELOG.md`, write
+   `release/RELEASE_NOTES_v1.5.0.md` (copy the last one, and change the version in its links), and
+   put the screenshots in `release/screenshots/v1.5.0/`. Keep the `<!-- checksums -->` line: the
+   workflow replaces it with the real checksums. Check everything:
+
+   ```bash
+   node scripts/bump-version.mjs --check v1.5.0
+   ```
+3. **Open a pull request** into `main`, wait until the checks are green, and merge it.
+4. *(Optional)* **Rehearse:** **Actions → Release → Run workflow** on `main` builds everything
+   without creating a release.
+5. **Tag it.** This starts the release workflow:
+
+   ```bash
+   git checkout main && git pull
+   git tag -a v1.5.0 -m "Snip v1.5.0"
+   git push origin v1.5.0
+   gh run watch
+   ```
+6. **Publish the draft:** open <https://github.com/abjoraj-biswas/snip/releases>, check the notes
+   and files, and click **Edit → Publish release**. Nobody else sees the draft before that.
+
+If the workflow fails because of a hiccup, re-run it (*Re-run failed jobs*): it updates the draft,
+and never touches a published release. If the code needs a fix, release it as the next patch
+version instead of moving the tag.
 
 ---
 
@@ -647,10 +697,11 @@ SNIP_HOSTS=/tmp/hosts-test .venv/bin/python main.py
 
 ## Manual steps checklist
 
-1. **Chrome:** `chrome://extensions` → Developer mode → Load unpacked → `adblocker/chrome-extension`.
+1. **Chrome:** `chrome://extensions` → Developer mode → Load unpacked → `adblocker/chrome-extension`
+   (or the unzipped download).
 2. **Mac app:** `cd adblocker/desktop-mac && ./build.sh`, drag `dist/Snip.app` to
    /Applications, right-click → **Open** the first time, flip the switch, enter your password.
-3. **Windows app:** get `Snip-Setup.exe` (GitHub Actions artifact, or `build.bat` + Inno
+3. **Windows app:** get the installer (latest release, or `build.bat` + Inno
    Setup on a PC), run it (SmartScreen: **More info → Run anyway**), click **Yes** in the UAC
    prompt, flip the switch. If Defender blocks it, allow it as described above.
 4. *(Optional)* **Settings → Start at login / Start with Windows.**
