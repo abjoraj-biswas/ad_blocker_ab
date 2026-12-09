@@ -220,6 +220,7 @@ mkdirSync(path.join(SHOTS, 'stats'), { recursive: true });
     && await page.innerText('#periodAverage') === Math.round(total / 30).toLocaleString('en-US'));
   check('svg has a title and a description', /last 30 days/.test(await page.textContent('#chartTitle'))
     && /Bar chart/.test(await page.textContent('#chartDesc')));
+  await page.mouse.move(0, 0); // Tab scrolls the page: no bar may end up under the pointer
   await page.locator('[data-period="12"]').focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
@@ -230,6 +231,7 @@ mkdirSync(path.join(SHOTS, 'stats'), { recursive: true });
   await page.keyboard.press('Home');
   check('keyboard: Home', (await tip()).startsWith('January 2026'), await tip());
   await page.keyboard.press('Tab');
+  await page.waitForTimeout(100);
   check('tooltip closes when the focus leaves', await tip() === '' && await page.evaluate(() => document.activeElement.id) === 'resetStats');
   await page.setViewportSize({ width: 600, height: 720 });
   await page.waitForTimeout(100);
