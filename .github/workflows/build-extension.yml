@@ -1,0 +1,57 @@
+name: Build Chrome extension
+
+on:
+  push:
+    branches: ["**"]   # tags are built by release.yml
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT_DIR: ${{ github.workspace }}/../playwright
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Validate and unit tests
+        working-directory: chrome-extension
+        run: |
+          node scripts/validate.js
+          node scripts/test-stats.mjs
+
+      - name: Install Chromium for the browser tests
+        run: |
+          mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund playwright@1.65.1
+          npx playwright install --with-deps chromium
+
+      - name: Browser tests (the real extension in Chromium, no network)
+        working-directory: chrome-extension
+        env:
+          SHOTS_DIR: ${{ runner.temp }}/shots
+        run: |
+          xvfb-run -a node scripts/test-options.mjs
+          xvfb-run -a node scripts/test-youtube-offline.mjs
+
+      - name: Zip the extension
+        # git archive takes only committed files: no _metadata, node_modules or .DS_Store
+        run: |
+          version=$(node scripts/bump-version.mjs --check)
+          git archive --format=zip -o "Snip-Chrome-extension-v$version.zip" HEAD:chrome-extension \
+            ':(exclude)scripts' ':(exclude)package.json'
+          unzip -l "Snip-Chrome-extension-v$version.zip"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Snip-Chrome-extension
+          path: Snip-Chrome-extension-v*.zip
+          if-no-files-found: error
