@@ -34,7 +34,8 @@ nav a {
   transition: background var(--motion-fast) ease, color var(--motion-fast) ease;
 }
 nav a:hover { background: var(--c-surface-hover); color: var(--c-ink); }
-nav a.active { background: var(--c-signal-soft); color: var(--c-signal-ink); }
+nav a.active,
+nav a[aria-selected="true"] { background: var(--c-signal-soft); color: var(--c-signal-ink); }
 nav svg {
   width: 18px;
   height: 18px;
@@ -61,8 +62,13 @@ nav svg {
   flex-direction: column;
   gap: var(--s-3);
   padding: var(--s-5);
-  scroll-margin-top: var(--s-6);
 }
+/* Tabs: only the selected panel is shown. `.panel` sets display:flex, which
+   would beat the browser's own [hidden] rule, so restate it. */
+.panel[hidden],
+.page-head [hidden] { display: none; }
+/* Room for two lines, so a longer description never pushes the panel down. */
+.page-head .muted { max-width: 60ch; min-height: 2lh; }
 .desc { color: var(--c-ink-muted); max-width: 60ch; }
 
 .add-row { display: flex; gap: var(--s-2); }

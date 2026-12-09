@@ -1,21 +1,31 @@
 /**
- * MyAdBlocker background service worker (Manifest V3).
+ * Snip background service worker (Manifest V3).
  *
  * Responsibilities:
- *  - Global ON/OFF: enable/disable the static "default" ruleset + dynamic rules.
+ *  - Global ON/OFF: enable/disable the static rulesets ("default" and
+ *    "youtube") + dynamic rules.
  *  - Per-site pause: dynamic `allowAllRequests` rules (the allowlist).
  *  - Custom block domains: dynamic `block` rules.
  *  - Badge: Chrome's built-in blocked-count badge (setExtensionActionOptions).
  *  - Stats: per-tab blocked counts + an all-time total saved in storage.
  *  - Message API for the popup, options page and content scripts.
  *
+ *  - Desktop bridge: blocked counts go to the Snip desktop app on this
+ *    computer (native messaging) for its lifetime statistics.
+ *
  * No network requests are made from here, ever.
  */
+import { countBlocked, sendQueue, startBridge } from './desktop-bridge.js';
 
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
 const STATIC_RULESET_ID = 'default';
+// Static rulesets switched on and off together: everything + YouTube's ad endpoints.
+const STATIC_RULESET_IDS = [STATIC_RULESET_ID, 'youtube'];
+// How YouTube video/feed ads removed by the content scripts show up in the
+// desktop app's "top blocked" list (they are removed from data, not requests).
+const YOUTUBE_ADS_LABEL = 'https://youtube-video-ads/';
 const ALLOW_RULE_BASE = 1_000_000; // dynamic allowlist rule IDs start here
 const CUSTOM_RULE_BASE = 2_000_000; // dynamic custom block rule IDs start here
 const ALLOW_PRIORITY = 100; // must beat the block rules (priority 1)
@@ -94,8 +104,8 @@ async function syncRules() {
   // 1) Static ruleset on/off.
   await chrome.declarativeNetRequest.updateEnabledRulesets(
     enabled
-      ? { enableRulesetIds: [STATIC_RULESET_ID] }
-      : { disableRulesetIds: [STATIC_RULESET_ID] }
+      ? { enableRulesetIds: STATIC_RULESET_IDS }
+      : { disableRulesetIds: STATIC_RULESET_IDS }
   );
 
   // 2) Dynamic rules (allowlist + custom block). None when disabled.
@@ -154,7 +164,7 @@ const pendingTab = new Map(); // tabId -> count not yet flushed
 
 function isBlockingRule(rule) {
   // Static ruleset = all block rules. Dynamic: only custom block rules count.
-  if (rule.rulesetId === STATIC_RULESET_ID) return true;
+  if (STATIC_RULESET_IDS.includes(rule.rulesetId)) return true;
   return rule.ruleId >= CUSTOM_RULE_BASE;
 }
 
@@ -187,6 +197,7 @@ if (chrome.declarativeNetRequest.onRuleMatchedDebug) {
   chrome.declarativeNetRequest.onRuleMatchedDebug.addListener((info) => {
     if (!isBlockingRule(info.rule)) return;
     pendingTotal++;
+    countBlocked(info.request.url);
     const tabId = info.request.tabId;
     if (tabId >= 0) pendingTab.set(tabId, (pendingTab.get(tabId) || 0) + 1);
     scheduleFlush();
@@ -241,7 +252,7 @@ async function updateList(key, domain, add) {
 async function exportSettings() {
   const { enabled, allowlist, customBlock, totalBlocked } = await getSettings();
   return {
-    app: 'MyAdBlocker',
+    app: 'Snip',
     version: 1,
     exportedAt: new Date().toISOString(),
     enabled,
@@ -251,6 +262,8 @@ async function exportSettings() {
   };
 }
 
+// Accepts files from any version, including MyAdBlocker exports (before the
+// rename to Snip): only the fields below are read, never the app name.
 async function importSettings(data) {
   if (!data || typeof data !== 'object') throw new Error('File is not a settings object');
   const clean = (list) =>
@@ -286,6 +299,26 @@ const handlers = {
       totalBlocked: settings.totalBlocked,
       staticRules: (await chrome.declarativeNetRequest.getEnabledRulesets()).length > 0
     };
+  },
+
+  /** YouTube content scripts: ads removed from the player data or skipped. */
+  async countYouTubeAds({ count }, sender) {
+    const n = Number(count);
+    if (!Number.isInteger(n) || n < 1 || n > 1000) throw new Error('bad count');
+    const { enabled } = await getSettings();
+    if (!enabled) return { counted: 0 };
+    pendingTotal += n;
+    for (let i = 0; i < n; i++) countBlocked(YOUTUBE_ADS_LABEL);
+    const tabId = sender.tab?.id;
+    if (tabId >= 0) {
+      pendingTab.set(tabId, (pendingTab.get(tabId) || 0) + n);
+      // Add them to the toolbar badge too (it otherwise counts network blocks only).
+      chrome.declarativeNetRequest
+        .setExtensionActionOptions({ tabUpdate: { tabId, increment: n } })
+        .catch(() => {});
+    }
+    scheduleFlush();
+    return { counted: n };
   },
 
   /** Content scripts: should I run on this page? */
@@ -369,3 +402,6 @@ chrome.runtime.onInstalled.addListener(async () => {
 });
 
 chrome.runtime.onStartup.addListener(() => syncRules());
+
+startBridge();
+sendQueue();

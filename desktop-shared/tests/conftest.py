@@ -38,5 +38,5 @@ def sandbox(plat, tmp_path, monkeypatch):
     etc.mkdir()
     hosts = etc / "hosts"
     hosts.write_text(ORIGINAL)
-    monkeypatch.setenv("MYADBLOCKER_HOSTS", str(hosts))
+    monkeypatch.setenv("SNIP_HOSTS", str(hosts))
     return hosts

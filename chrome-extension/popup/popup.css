@@ -1,65 +1,234 @@
-/* Popup layout. Components and tokens come from ../styles. */
+/* Popup layout (v2): centred hero power button. Tokens and base styles come
+   from ../styles; only Snip's palette (tokens.css) and DM Sans are used.
+   State comes from #app[data-state="on|paused|off|loading"] (popup.js). */
 
-body { width: 340px; }
+body { width: 320px; margin: 0; }
 
 .popup {
   display: flex;
   flex-direction: column;
-  gap: var(--s-3);
-  padding: var(--s-4);
+  align-items: stretch;
+  gap: var(--s-4);
+  padding: var(--s-4) 20px 20px;
+  text-align: center;
 }
 
-.header {
-  display: flex;
+/* ---- Top bar: 32px | 1fr | 32px ------------------------------------------ */
+.topbar {
+  display: grid;
+  grid-template-columns: 32px 1fr 32px;
   align-items: center;
-  justify-content: space-between;
-  padding-bottom: var(--s-1);
+}
+.topbar .name {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: var(--c-ink);
+}
+.round-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-pill);
+  color: var(--c-ink-muted);
+  transition: background-color 250ms ease, color 250ms ease;
+}
+.round-btn:hover { background: var(--c-surface-hover); color: var(--c-ink); }
+.round-btn svg { width: 18px; height: 18px; }
+
+/* ---- Hero power button ----------------------------------------------------- */
+.hero { display: grid; place-items: center; }
+
+.power {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 160px;
+  height: 160px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  transition: transform 250ms ease;
+}
+.power:hover { transform: scale(1.03); }
+.power:active { transform: scale(0.97); }
+.power:focus-visible { outline-offset: 0; }
+
+.halo, .disc { position: absolute; border-radius: 50%; }
+.halo {
+  background: var(--c-signal-soft);
+  transition: opacity 250ms ease;
+}
+.halo-outer { width: 160px; height: 160px; opacity: 0.55; }
+.halo-inner { width: 140px; height: 140px; opacity: 1; }
+
+.disc {
+  display: grid;
+  place-items: center;
+  width: 120px;
+  height: 120px;
+  box-sizing: border-box;
+  background: var(--c-signal);
+  color: var(--c-on-signal);
+  border: 2px solid transparent;
+  box-shadow: 0 10px 24px -8px color-mix(in srgb, var(--c-signal) 55%, transparent);
+  transition: background-color 250ms ease, color 250ms ease, border-color 250ms ease, box-shadow 250ms ease;
+}
+.mark { display: block; width: 48px; height: 48px; }
+
+#app[data-state="on"] .halo-outer { animation: breathe 3.2s ease-in-out infinite; }
+@keyframes breathe {
+  0%, 100% { transform: scale(1); opacity: 0.55; }
+  50% { transform: scale(0.94); opacity: 0.25; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #app[data-state="on"] .halo-outer { animation: none; }
+  .power, .halo, .disc, .round-btn, .pause-btn { transition: none; }
+  .power:hover, .power:active { transform: none; }
 }
 
-/* Status + current site */
-.site {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
-  padding: var(--s-3) var(--s-4);
+/* Paused here: outlined disc, only the inner halo, faint */
+#app[data-state="paused"] .halo-outer { opacity: 0; }
+#app[data-state="paused"] .halo-inner { opacity: 0.45; }
+#app[data-state="paused"] .disc {
+  background: var(--c-surface);
+  border-color: var(--c-signal);
+  color: var(--c-signal);
+  box-shadow: none;
 }
+
+/* Off (and loading): quiet grey disc, no halos */
+#app[data-state="off"] .halo,
+#app[data-state="loading"] .halo { opacity: 0; }
+#app[data-state="off"] .disc,
+#app[data-state="loading"] .disc {
+  background: var(--c-surface-hover);
+  border: 1px solid var(--c-line);
+  color: var(--c-ink-muted);
+  box-shadow: none;
+}
+
+/* ---- Status title ------------------------------------------------------------ */
+.status {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--c-ink);
+}
+#app[data-state="paused"] .status,
+#app[data-state="off"] .status { color: var(--c-ink-muted); }
+
+/* Pull the title closer to the hero and the pill closer to the title. */
+.hero + .status { margin-top: calc(var(--s-1) * -1); }
+.status + .site-pill { margin-top: calc(var(--s-2) * -1); }
+
+/* ---- Site pill ----------------------------------------------------------------- */
+.site-pill {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 5px var(--s-3);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-pill);
+  background: var(--c-surface);
+  color: var(--c-ink-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c-line-strong);
+  transition: background-color 250ms ease;
+}
+#app[data-state="on"] .dot { background: var(--c-signal); }
 .host {
-  flex: 1;
   min-width: 0;
-  text-align: right;
-  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* State-dependent styling (data-state set by popup.js) */
-#app[data-state="on"] .pill { background: var(--c-signal-soft); color: var(--c-signal-ink); }
-#app[data-state="off"] .num,
-#app[data-state="paused"] .num { color: var(--c-ink-muted); }
-#app[data-state="loading"] .num { opacity: 0.4; }
-
-/* Stats */
-.stats { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); }
-
-/* Pause / resume: primary when it pauses, secondary when it resumes */
-#pauseBtn.resume {
+/* ---- Stats card ----------------------------------------------------------------- */
+.stats-card {
+  display: grid;
+  grid-template-columns: 1fr 1px 1fr;
+  align-items: center;
+  padding: var(--s-4) 0;
+  border: 1px solid var(--c-line);
+  border-radius: 20px;
   background: var(--c-surface);
-  border-color: var(--c-line);
-  color: var(--c-ink);
 }
-#pauseBtn.resume:hover { background: var(--c-surface-hover); }
+.stat-half { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
+.divider { width: 1px; height: 36px; background: var(--c-line); }
+.stat-num {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-ink);
+  transition: color 250ms ease;
+}
+#app[data-state="on"] #totalCount { color: var(--c-signal); }
+#app[data-state="loading"] .stat-num { opacity: 0.4; }
+.stat-label {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 14px;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: var(--c-ink-muted);
+}
 
+/* ---- Pause / resume --------------------------------------------------------------- */
+.pause-btn {
+  width: 100%;
+  height: 44px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--c-ink);
+  font: inherit;
+  font-size: var(--fs-body);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 250ms ease, color 250ms ease, border-color 250ms ease;
+}
+.pause-btn:hover { background: var(--c-surface-hover); }
+.pause-btn.resume {
+  background: var(--c-signal-strong);
+  border-color: transparent;
+  color: var(--c-on-signal);
+}
+.pause-btn.resume:hover { background: var(--c-signal-hover); }
+.pause-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.pause-btn:disabled:hover { background: transparent; }
+
+/* ---- Hint and footer ---------------------------------------------------------------- */
 .hint {
+  margin: calc(var(--s-2) * -1) 0 0;
   font-size: var(--fs-small);
   color: var(--c-ink-muted);
-  text-align: center;
 }
 .hint.error { color: var(--c-signal-ink); }
 
-.footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 0 calc(var(--s-2) * -1) calc(var(--s-1) * -1);
+.footer { display: flex; justify-content: center; }
+.text-link {
+  font-size: var(--fs-small);
+  color: var(--c-ink-muted);
+  text-decoration: none;
+  border-radius: var(--r-sm);
+  padding: 2px var(--s-1);
+  transition: color 250ms ease;
 }
+.text-link:hover { color: var(--c-ink); text-decoration: underline; }

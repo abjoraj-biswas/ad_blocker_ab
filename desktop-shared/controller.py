@@ -13,9 +13,11 @@ from datetime import datetime, timedelta
 from typing import Callable
 
 import blocklists
+import dns_filter
 import hosts_manager
 import platform_base
 import settings as settings_mod
+import stats as stats_mod
 
 log = logging.getLogger(__name__)
 
@@ -25,10 +27,48 @@ class Controller:
         self.platform = platform_base.current()
         self.settings = settings_mod.load()
         self._lock = threading.Lock()  # one hosts operation at a time
+        self._stats: stats_mod.StatsDB | None = None
+        self.stats_error: str | None = None
+
+    # ------------------------------------------------------------ statistics
+    @property
+    def stats(self) -> stats_mod.StatsDB | None:
+        """The lifetime statistics database (None if it couldn't be opened;
+        the reason is in stats_error). Blocking never depends on it."""
+        if self._stats is None and self.stats_error is None:
+            try:
+                self._stats = stats_mod.open_db(self.platform.data_dir())
+            except Exception as exc:  # noqa: BLE001
+                log.exception("Statistics unavailable")
+                self.stats_error = str(exc)
+        return self._stats
+
+    def close(self) -> None:
+        if self._stats:
+            self._stats.close()
+            self._stats = None
+
+    @property
+    def method(self) -> str:
+        return "dns" if self.settings.get("blocking_method") == "dns" else "hosts"
 
     # ---------------------------------------------------------------- status
     def status(self) -> dict:
-        """Current state, read from the real hosts file."""
+        """Current state: from the real hosts file, or (DNS filter) from the
+        settings plus a live check that the filter answers."""
+        if self.method == "dns":
+            dns_ok = dns_filter.health_check(timeout=0.4)
+            on = bool(self.settings["protection_enabled"]) and dns_ok
+            return {
+                "protected": on, "method": "dns", "dns_ok": dns_ok,
+                "blocked_count": len(self._final_domains()) if on else 0,
+                "last_update": self.settings.get("last_update"),
+                "hosts_path": str(self.platform.hosts_path()),
+                "has_backup": self.platform.has_backup(),
+                "error": None if dns_ok else (
+                    "The DNS filter isn't answering, so websites may not load. Use Settings → "
+                    "Blocking method → Hosts file to restore your normal DNS settings."),
+            }
         try:
             text = self.platform.read_hosts()
             domains = hosts_manager.section_domains(text)
@@ -38,7 +78,7 @@ class Controller:
         except OSError as exc:
             domains, error = None, f"Cannot read hosts file: {exc}"
         return {
-            "protected": domains is not None,
+            "protected": domains is not None, "method": "hosts", "dns_ok": None,
             "blocked_count": len(domains) if domains else 0,
             "last_update": self.settings.get("last_update"),
             "hosts_path": str(self.platform.hosts_path()),
@@ -53,6 +93,9 @@ class Controller:
     def _wanted_domains(self) -> list[str]:
         return blocklists.load_cache() + list(self.settings["custom_block"])
 
+    def _final_domains(self) -> list[str]:
+        return hosts_manager.filter_domains(self._wanted_domains(), self.settings["allowlist"])
+
     def apply(self, enabled: bool | None = None) -> int:
         """Write (or remove) our hosts section to match the settings.
 
@@ -61,6 +104,14 @@ class Controller:
         """
         if enabled is None:
             enabled = bool(self.settings["protection_enabled"])
+        if self.method == "dns":
+            # The DNS filter service re-reads settings.json within seconds:
+            # no hosts write, no password prompt.
+            count = len(self._final_domains()) if enabled else 0
+            self.settings["protection_enabled"] = enabled
+            self.settings["last_blocked_count"] = count
+            self.save_settings()
+            return count
         with self._lock:
             current = self.platform.read_hosts()
             new_text, count = hosts_manager.compute_new_hosts(
@@ -103,6 +154,11 @@ class Controller:
         blocklists.save_cache(result.domains)
         self.settings["last_update"] = datetime.now().isoformat(timespec="seconds")
         self.save_settings()
+        if self.stats:
+            try:
+                self.stats.add_blocklist_update()
+            except Exception:  # noqa: BLE001 (statistics must never break updates)
+                log.exception("Couldn't count the blocklist update")
         if apply_after and self.settings["protection_enabled"]:
             self.apply(True)
         return result
@@ -140,6 +196,46 @@ class Controller:
             return self.apply(True)
         return None
 
+    # -------------------------------------------------------- blocking method
+    def set_blocking_method(self, method: str) -> None:
+        """Switch between the hosts file and the DNS filter.
+
+        hosts -> dns: install + start the filter, point the system DNS at it,
+                      and take our section out of the hosts file (otherwise
+                      the hosts file would answer first and nothing would be
+                      counted). One password prompt on macOS.
+        dns -> hosts: restore the original DNS settings, remove the filter,
+                      and write the hosts section back if protection is on.
+        """
+        if method not in ("hosts", "dns"):
+            raise ValueError(f"Unknown blocking method {method!r}")
+        installed = self.platform.dns_filter_installed()
+        if method == self.method and (installed == (method == "dns")):
+            return
+        enabled = bool(self.settings["protection_enabled"])
+        previous = self.method
+        with self._lock:
+            current = self.platform.read_hosts()
+            if method == "dns":
+                new_hosts, _ = hosts_manager.compute_new_hosts(current, [], [], False)
+                # Save first, so the service blocks from its first second.
+                self.settings["blocking_method"] = "dns"
+                self.save_settings()
+                try:
+                    self.platform.enable_dns_filter(None if new_hosts == current else new_hosts)
+                except BaseException:
+                    self.settings["blocking_method"] = previous
+                    self.save_settings()
+                    raise
+            else:
+                new_hosts, _ = hosts_manager.compute_new_hosts(
+                    current, self._wanted_domains(), self.settings["allowlist"], enabled)
+                same = self._same_block_state(current, new_hosts)
+                self.platform.disable_dns_filter(None if same else new_hosts)
+                self.settings["blocking_method"] = "hosts"
+                self.save_settings()
+        log.info("Blocking method: %s", method)
+
     # ---------------------------------------------------------------- restore
     def restore_original(self) -> None:
         with self._lock:
@@ -156,7 +252,7 @@ class Controller:
 
     # -------------------------------------------------------------- uninstall
     def uninstall_cleanup(self) -> list[str]:
-        """Undo everything MyAdBlocker changed on this computer (used by the
+        """Undo everything Snip changed on this computer (used by the
         Windows uninstaller). Returns a list of what was done.
 
         The hosts file goes back to its original content by removing only
@@ -165,8 +261,16 @@ class Controller:
         """
         done: list[str] = []
         try:
+            if self.platform.dns_filter_installed():
+                self.settings["protection_enabled"] = False
+                self.set_blocking_method("hosts")
+                done.append("switched the DNS filter off and restored the original DNS settings")
+        except Exception:  # noqa: BLE001 (keep going)
+            log.exception("Could not remove the DNS filter during cleanup")
+        self.settings["blocking_method"] = "hosts"
+        try:
             self.apply(False)
-            done.append("removed the MyAdBlocker section from the hosts file")
+            done.append("removed the Snip section from the hosts file")
         except hosts_manager.HostsFormatError:
             if self.platform.has_backup():
                 self.platform.restore_backup()
@@ -177,4 +281,10 @@ class Controller:
                 done.append("removed the start-at-login task")
         except Exception:  # noqa: BLE001 (keep going; uninstall must not get stuck)
             log.exception("Could not remove start-at-login during cleanup")
+        try:
+            self.platform.unregister_native_host()
+            done.append("removed the Chrome statistics bridge")
+        except Exception:  # noqa: BLE001
+            log.exception("Could not remove the Chrome bridge registration")
+        # stats.db is deliberately kept: a reinstall continues the same lifetime stats.
         return done

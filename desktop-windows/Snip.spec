@@ -1,10 +1,13 @@
 # -*- mode: python ; coding: utf-8 -*-
-# PyInstaller spec for MyAdBlocker (Windows).
+# PyInstaller spec for Snip (Windows).
 #
-#   python -m PyInstaller --noconfirm --clean MyAdBlocker.spec
+#   python -m PyInstaller --noconfirm --clean Snip.spec
 #
-# Output: dist\MyAdBlocker\MyAdBlocker.exe (a folder, not one file: it starts
-# faster and antivirus programs flag it less often).
+# Output: dist\Snip\ with two programs sharing one set of files:
+#   Snip.exe             the app (asks for administrator rights at launch)
+#   SnipHost.exe         the Chrome statistics bridge. Chrome starts it as the
+#                        signed-in user, so it must not ask for admin rights.
+# (A folder, not one file: it starts faster and antivirus programs flag it less.)
 # Bundles this folder's code + everything in ..\desktop-shared (code and
 # assets), so the app is fully self-contained.
 import os
@@ -21,7 +24,9 @@ a = Analysis(
         (os.path.join(HERE, 'assets'), 'assets'),     # tray.png
         (os.path.join(HERE, 'icon.ico'), '.'),        # window/taskbar icon
     ],
-    hiddenimports=['pystray._win32', 'tray', 'status_icon'],
+    hiddenimports=['pystray._win32', 'tray', 'status_icon', 'stats', 'stats_ui',
+                   'dns_filter', 'dns_service', 'native_host', 'sqlite3',
+                   'legacy', 'migration'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -36,7 +41,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name='MyAdBlocker',
+    name='Snip',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -46,12 +51,27 @@ exe = EXE(
     disable_windowed_traceback=False,
     icon=[os.path.join(HERE, 'icon.ico')],
 )
+host = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name='SnipHost',
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    console=True,         # Chrome talks to it over stdin/stdout
+    uac_admin=False,
+    icon=[os.path.join(HERE, 'icon.ico')],
+)
 coll = COLLECT(
     exe,
+    host,
     a.binaries,
     a.datas,
     strip=False,
     upx=False,
     upx_exclude=[],
-    name='MyAdBlocker',
+    name='Snip',
 )

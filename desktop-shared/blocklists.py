@@ -25,7 +25,7 @@ from hosts_manager import normalize_domain
 
 log = logging.getLogger(__name__)
 
-USER_AGENT = "MyAdBlocker/1.0 (+personal hosts-file ad blocker)"
+USER_AGENT = "Snip/1.1 (+personal hosts-file ad blocker)"
 TIMEOUT = 30  # seconds per connection attempt
 
 

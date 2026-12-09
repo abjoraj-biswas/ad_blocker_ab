@@ -1,11 +1,34 @@
-# MyAdBlocker
+# Snip
 
-A personal ad blocker: a Chrome extension plus a desktop app for **macOS** and **Windows**.
+**Snip: cut out ads and trackers.** A personal ad blocker: a Chrome extension plus a desktop
+app for **macOS** and **Windows**. Version 1.1.2 (extension) / 1.1.0 (desktop apps).
 
 | Part | What it blocks | How |
 |---|---|---|
-| **`chrome-extension/`** | Ads, trackers, leftover ad boxes, YouTube video ads, in Chrome | Manifest V3 `declarativeNetRequest` rules, cosmetic CSS, a YouTube script |
-| **Desktop app** (`desktop-mac/`, `desktop-windows/`) | Ad/tracker domains for **every app and browser** on the computer | A managed section of the system hosts file |
+| **`chrome-extension/`** | Ads, trackers, leftover ad boxes, YouTube video ads, in Chrome | Manifest V3 `declarativeNetRequest` rules, cosmetic CSS, YouTube scripts that remove video ads before they play |
+| **Desktop app** (`desktop-mac/`, `desktop-windows/`) | Ad/tracker domains for **every app and browser** on the computer | A managed section of the system hosts file, or (optional) a local DNS filter |
+
+The desktop app also keeps **lifetime statistics**: everything blocked since you first used
+it, stored in one small file on this computer and never uploaded (section 3).
+
+### Renamed from MyAdBlocker
+
+Up to v1.0.0 this project was called **MyAdBlocker**. Snip 1.1.0 is the same app with a new
+name, and upgrading keeps everything. What happens automatically:
+
+| What | How |
+|---|---|
+| **Hosts file** | A section with the old `# >>> MyAdBlocker START` / `END` markers is recognised as Snip's. The next change replaces it with one `# >>> Snip` section in the same atomic write; turning protection off, Restore and uninstalling remove it too. There is never more than one section. |
+| **Hosts backup** | The new name is `hosts.snip.bak`. If only `hosts.myadblocker.bak` exists, it's the true original: it's copied to the new name (the old file is kept) and used by Restore. |
+| **Settings, lists, statistics** | On first start, if the old folder exists and Snip's has no data yet, `settings.json`, `stats.db` (+ `stats.backup.db`), the blocklist cache and the saved DNS settings are copied from `MyAdBlocker` to `Snip` (macOS: `~/Library/Application Support/`, Windows: `%APPDATA%\`). The old folder is left as it was, the log says what was copied, and a note `migrated-from-MyAdBlocker.txt` is left in the new folder. |
+| **Start at login** | If it was on, the old LaunchAgent `com.myadblocker.app` (macOS) or the scheduled task **MyAdBlocker** (Windows) is removed and Snip's (`com.snip.desktop` / **Snip**) is created. |
+| **Old copy still running** | Snip says so and asks you to quit MyAdBlocker first. |
+| **Old app still installed** | macOS: if `MyAdBlocker.app` is still in Applications, Snip says once that it can go to the Bin. Windows: the Snip installer **upgrades** the old install (same AppId, one entry in Installed apps), closes the old app, and removes `C:\Program Files\MyAdBlocker` and its shortcuts. |
+| **Chrome extension** | Same extension ID, same storage: your allowlist, custom rules and counters stay. Settings files exported as `myadblocker-settings-*.json` still import. |
+| **Command line** | `SNIP_HOSTS` replaces `MYADBLOCKER_HOSTS`; the old variable still works for now. |
+
+The old logs (`~/Library/Logs/MyAdBlocker`, `%LOCALAPPDATA%\MyAdBlocker`) and the old data
+folder aren't needed after the upgrade; delete them whenever you like.
 
 ### Folder layout
 
@@ -21,21 +44,28 @@ adblocker/
                         settings.py, fonts.py, theme.py (generated), ui.py
                         platform_base.py  the OS interface the UI/controller talk to
                         app_main.py       startup + command line, shared by both apps
+                        migration.py      upgrading from MyAdBlocker (the old name)
+                        legacy.py         the old names it recognises
+                        stats.py          lifetime statistics (SQLite, local only)
+                        stats_ui.py       the Statistics page
+                        dns_filter.py     the local DNS filter (counts every blocked lookup)
+                        dns_service.py    runs the DNS filter as a background service
+                        native_host.py    receives the Chrome extension's counts
                         status_icon.py, single_instance.py, iconkit.py
                         assets/           DM Sans fonts, mark.png, icon.png
                         tests/            run on any OS
   desktop-mac/        main.py, platform_mac.py, menubar.py, make_icons.py,
-                      build.sh, MyAdBlocker.spec, requirements.txt, tests/
+                      build.sh, Snip.spec, requirements.txt, tests/
   desktop-windows/    main.py, platform_windows.py, tray.py, make_icons.py,
-                      build.bat, MyAdBlocker.spec, requirements.txt,
-                      installer/MyAdBlocker.iss, tests/
+                      build.bat, Snip.spec, requirements.txt,
+                      installer/Snip.iss, tests/
   .github/workflows/  build-windows.yml, build-mac.yml (GitHub Actions)
 ```
 
 Each app's `main.py` is a few lines: it makes `../desktop-shared` importable (when run from
 source), installs its platform (`MacPlatform` / `WindowsPlatform`) and starts the shared app.
 The UI and controller only ever talk to the `Platform` interface, never to OS-specific code.
-Each `MyAdBlocker.spec` bundles `desktop-shared` and its assets, so each built app is
+Each `Snip.spec` bundles `desktop-shared` and its assets, so each built app is
 self-contained.
 
 Use both. The hosts file can only block whole domains, so it can't touch ads served from the
@@ -43,7 +73,8 @@ same domain as the content (YouTube, for example). The extension covers that.
 
 There are no analytics, no accounts and no outside servers. The only network requests are
 the blocklist downloads, and those happen only when you ask for them (or every 7 days, if you
-turn that on in the desktop app).
+turn that on in the desktop app). The DNS filter, if you turn it on, passes your normal
+lookups on to the DNS server your network already uses, exactly as before.
 
 ## Design: one theme for both apps
 
@@ -86,7 +117,7 @@ Reload the extension and restart the app (or rebuild the .app). Don't edit `toke
 1. Open **`chrome://extensions`** in Chrome.
 2. Turn on **Developer mode** (top-right switch).
 3. Click **Load unpacked** and select the **`adblocker/chrome-extension`** folder.
-4. Pin it: click the puzzle-piece icon in the toolbar, then the pin next to **MyAdBlocker**.
+4. Pin it: click the puzzle-piece icon in the toolbar, then the pin next to **Snip**.
 
 After you edit any extension file, press the **↻ reload** button on its card in `chrome://extensions`.
 
@@ -96,17 +127,52 @@ After you edit any extension file, press the **↻ reload** button on its card i
   list plus EasyList's domain rules). Ad domains are blocked when *another* site loads them, so
   you can still visit the ad companies' own websites.
 - **Badge**: Chrome's built-in counter of requests blocked on the current tab.
-- **Popup**: a big ON/OFF switch, requests blocked on this page and all time, the current
-  site, **Pause on this site** / **Resume**, and a link to Options.
+- **Popup**: a big round power button (Signal red when protected, outlined when the site is
+  paused, grey when off), the status, the current site, blocked on this page and all time,
+  **Pause on this site** / **Resume blocking**, and links to Statistics and Settings (they open
+  the options page on that tab).
 - **Cosmetic filtering** (`content/cosmetic.js`): hides leftover ad boxes (AdSense `ins`,
   GPT `div-gpt-ad`, Taboola/Outbrain widgets, `[data-ad-slot]`, …), including ones that load
   later.
-- **YouTube** (`content/youtube.js`): clicks *Skip ad*, mutes video ads and plays them at 16×,
-  then restores your volume and speed. It also hides banner, overlay and feed ads. The
-  selectors are in the `CONFIG` block at the top of the file, so they're easy to update when
-  YouTube changes its page.
+- **YouTube**: video ads never play. Three layers:
+  1. **Ads removed from the data** (`content/youtube-main.js`, runs in the page's own
+     JavaScript world before YouTube's code). The ad fields (`adPlacements`, `adSlots`,
+     `playerAds`, … and feed/search/Shorts ad renderers) are deleted from YouTube's player
+     data wherever it arrives: the page's `ytInitialPlayerResponse` / `ytInitialData`,
+     `JSON.parse`, `fetch` / `Response.json()` / `.text()` and `XMLHttpRequest` for the
+     `/youtubei/v1/player|next|browse|reel|search` endpoints. The player never learns there was
+     an ad. The video data (`streamingData`, `videoDetails`, `captions`) is never touched, and
+     on any error the original data is used.
+  2. **Backup** (`content/youtube.js`): if an ad still gets through, a MutationObserver sees
+     the player's `ad-showing` class at once, mutes the ad, clicks *Skip* as soon as the button
+     exists and jumps the ad to its end. Your volume and speed are restored afterwards. It also
+     hides overlay, banner, companion, feed, search and Shorts ads with CSS.
+  3. **Network rules** (`rules/youtube.json`): YouTube's ad and ad-tracking endpoints
+     (`/pagead/`, `/api/stats/ads`, `/ptracking`, `/get_midroll_*`, doubleclick,
+     googleadservices, googlesyndication). Video playback (`googlevideo.com/videoplayback`) and
+     the `youtubei` API are never blocked; `validate.js` checks that.
+
+  Removed and skipped ads count in the popup, the badge and the desktop app's statistics
+  (as `youtube-video-ads`). Turning protection off or pausing youtube.com leaves YouTube
+  completely alone (the change applies on the next page load).
+
+  **When ads come back after a YouTube update:** the field names, endpoints and selectors are in
+  the `CONFIG` block at the top of `content/youtube-main.js` (data) and `content/youtube.js`
+  (page elements). Open a video with DevTools, look at `ytInitialPlayerResponse` for the new ad
+  fields, update `CONFIG`, reload the extension and run the tests below.
 - **Options page**: allowlist (paused sites), your own block domains, import/export of
   settings as JSON, and a reset for the stats.
+- **Desktop statistics** (`desktop-bridge.js`): if the desktop app is installed, the extension
+  sends it the number of blocked requests per domain, once a minute, through Chrome's
+  *native messaging* (a direct pipe to a program on this computer, no network). They appear on
+  the app's Statistics page as "Chrome extension". If the app isn't installed, the counts wait
+  in the extension (up to 30 days) and nothing else happens.
+
+**Updating from an older copy of the extension:** the manifest now contains a fixed `key`, so
+the extension always has the same ID (`jejkcfepcpnlbioppnkpbcbdplpndlef`). The desktop app
+only accepts counts from that ID. Chrome treats it as a **new** extension, so its settings and
+counters start fresh. Before you reload it, open the old one's **Options → Export** and import
+the file afterwards.
 
 ### Rebuild the rules or icons (optional, needs Node 18+)
 
@@ -123,21 +189,38 @@ node scripts/validate.js                # check manifest + rules before loading
 29,000, under Chrome's 30,000 static-rule limit. The curated list lives in
 `scripts/curated-domains.js`. After rebuilding, reload the extension.
 
+### Test the YouTube blocking (needs Playwright's Chromium)
+
+```bash
+cd adblocker/chrome-extension
+npx -y playwright install chromium                          # once (~150 MB)
+npx -y -p playwright node scripts/test-youtube-offline.mjs  # exact, no network: fake YouTube data
+npx -y -p playwright node scripts/test-youtube-live.mjs     # the real youtube.com (opens a window)
+```
+
+The offline test checks every way the data can arrive, that the video data is untouched, that
+the wrappers look native, counting, and that nothing is touched when protection is off or the
+site is paused. The live test opens popular music videos, a long video, the home page and a
+search page with Snip on (no `ad-showing` ever, the video plays, no ad visible, screenshots in
+`screenshots/youtube/`), then uses the real popup to turn protection off and to pause
+youtube.com and checks that Snip leaves YouTube alone.
+
 ---
 
 ## 2. Desktop app: how it works (both platforms)
 
-The app adds this block to the end of the hosts file and never changes any line outside it:
+The app adds this block to the end of the hosts file and never changes any line outside it
+(a section with the old MyAdBlocker markers is replaced in place, see above):
 
 ```
-# >>> MyAdBlocker START
-# Managed by MyAdBlocker. Do not edit by hand; changes are overwritten.
+# >>> Snip START
+# Managed by Snip. Do not edit by hand; changes are overwritten.
 0.0.0.0 ads.example.com
 …
-# >>> MyAdBlocker END
+# >>> Snip END
 ```
 
-- The first time it writes, it backs up the original to `hosts.myadblocker.bak` next to the
+- The first time it writes, it backs up the original to `hosts.snip.bak` next to the
   hosts file.
 - Every write is atomic (temp file in the same folder, then a rename), then read back to check
   that security software didn't silently undo it, then the DNS cache is flushed.
@@ -151,11 +234,122 @@ The app adds this block to the end of the hosts file and never changes any line 
     colour when on and grey when off. Closing the window keeps the app running there.
   - Only one copy runs. Opening it again brings the existing window to the front.
 - Command line (both platforms): `--status`, `--enable`, `--disable`, `--update`, `--restore`,
-  and `--background` (start hidden; used at login).
+  `--restore-dns` (emergency: switch the DNS filter off) and `--background` (start hidden;
+  used at login).
+
+### Blocking method: hosts file or DNS filter (Settings → Blocking method)
+
+| | **Hosts file** (default) | **DNS filter** |
+|---|---|---|
+| How | Adds the domains to the system hosts file | A small DNS server on `127.0.0.1` / `::1` (port 53) answers `0.0.0.0` for blocked names and passes everything else on to your network's normal DNS server |
+| Statistics | Only the Chrome extension's blocks can be counted (the hosts file can't count anything) | **Every** blocked lookup, from every app and browser |
+| Turning protection on/off | A password (Mac) / file write each time | Instant, no password |
+| Runs as | Nothing extra | macOS: a LaunchDaemon `com.snip.dnsfilter` (binds port 53 as root, then immediately drops to your user). Windows: a Task Scheduler task **Snip DNS** running as SYSTEM, started at boot and restarted if it stops |
+
+Switching to the DNS filter (one password prompt on the Mac, nothing extra on Windows):
+
+1. saves your current DNS settings to `dns_original.json` in the app's data folder,
+2. starts the filter and **waits until it answers**. If it doesn't, nothing is changed.
+3. points every active network connection's DNS at `127.0.0.1` and `::1`,
+4. removes Snip's section from the hosts file (otherwise the hosts file would answer
+   first and nothing could be counted).
+
+Switching back restores exactly the saved DNS settings (automatic/DHCP or your own servers),
+stops the filter and writes the hosts-file section again. Uninstalling does the same.
+
+**If the internet stops working with the DNS filter on**, the filter isn't answering (the
+Dashboard says so too). Fix it with any of these:
+
+- In the app: **Settings → Blocking method → Hosts file**.
+- Command line: `Snip --restore-dns` (from source: `python main.py --restore-dns`).
+- By hand, macOS: `networksetup -setdnsservers Wi-Fi Empty` (repeat for each service in
+  `networksetup -listallnetworkservices`), then
+  `sudo launchctl bootout system/com.snip.dnsfilter`.
+- By hand, Windows (admin PowerShell):
+  `Get-NetAdapter | Set-DnsClientServerAddress -ResetServerAddresses`, then
+  `schtasks /Delete /TN "Snip DNS" /F`.
 
 ---
 
-## 3. macOS app (`desktop-mac/`)
+## 3. Lifetime statistics
+
+The Statistics page (and the Dashboard's milestone notes) show everything Snip has
+blocked **since you first used it**. It is all kept in one SQLite file on this computer.
+**Nothing is ever uploaded or sent anywhere.** There's no retention setting: statistics are never
+deleted automatically.
+
+### Where the file is
+
+| | Folder | Files |
+|---|---|---|
+| **macOS** | `~/Library/Application Support/Snip/` | `stats.db`, `stats.backup.db` |
+| **Windows** | `%APPDATA%\Snip\` (e.g. `C:\Users\you\AppData\Roaming\Snip\`) | `stats.db`, `stats.backup.db` |
+
+**Settings → Statistics → Open statistics folder** opens it. While the app is running you may
+also see `stats.db-wal` and `stats.db-shm` next to it; they're part of the database.
+
+### What the Statistics page shows
+
+- **Lifetime** card: total ads and trackers blocked "since 9 Dec 2026", total protected time,
+  days used and blocklist updates, split into DNS filter and Chrome extension.
+- **Chart** for 24 hours / 7 days / 30 days / 1 year / All time. It groups by hour, day, week
+  or month automatically, so long periods stay readable.
+- **Top blocked domains** for 24 hours / 7 days / 30 days / All time.
+- **Milestones** ("Milestone: 10,000 ads and trackers blocked…") appear once, as a line of text
+  on the Dashboard.
+
+Where the counts come from: the **DNS filter** (every app, when Blocking method = DNS filter)
+and the **Chrome extension** (through native messaging). They are stored separately and added
+together. "Protected time" counts the time the app is running with protection on and working.
+
+### How it stays small and correct forever
+
+| Layer | Kept | Size |
+|---|---|---|
+| Lifetime totals (total blocked, protected time, first use, blocklist updates) | forever | one row |
+| Per-day totals | forever | one row per day (~365 rows a year) |
+| Per-domain lifetime counts | forever | one row per domain, updated in place |
+| Per-hour detail (and per-domain per-hour, for the short periods) | last 90 days | then rolled up into the per-day table and removed |
+
+- Each save writes the detail rows **and** the lifetime totals in one transaction, so they
+  always add up (this is checked when the app starts, and repaired from the daily rows if
+  needed).
+- The roll-up folds the hourly detail into the daily rows **before** deleting it, so totals
+  never change.
+- SQLite **WAL** mode with full sync, saved every 2–5 seconds: counts survive closing the app,
+  a crash or a restart (at most the last few seconds can be lost).
+- At startup the file is checked (`PRAGMA integrity_check`). If it's damaged, it's renamed to
+  `stats.corrupt-<date>.db` (never deleted), the app continues from `stats.backup.db` if that
+  is healthy (or starts fresh), and **tells you** which happened.
+- **Automatic backup** once a day to `stats.backup.db` (SQLite's online backup, safe while the
+  app is running).
+- A `schema_version` table and step-by-step migrations, so app updates never wipe statistics.
+  If an older app finds a newer database, it refuses to touch it rather than damage it.
+- Kept when you **uninstall** (on both platforms), so a reinstall continues the same totals.
+
+### Back up, move to a new computer, or delete
+
+- **Back up:** copy `stats.db` from the folder above (best with the app closed; or use
+  `stats.backup.db`, which is always a complete copy from today). Or use **Settings →
+  Statistics → Export all statistics**, which writes a folder with:
+  - `daily.csv`: one row per day (blocked total, DNS filter, Chrome, protected hours),
+  - `domains.csv`: lifetime count per domain,
+  - `statistics.json`: everything, for importing.
+- **Move to a new computer:** either quit the app on both computers and copy `stats.db` into
+  the same folder on the new one (Mac ↔ Windows works too), or **Export** on the old one and
+  **Settings → Statistics → Import statistics** (pick `statistics.json`) on the new one. Import
+  **merges**: importing the same file twice, or a file that already contains this computer's
+  counts, never counts anything twice. Statistics from two computers add up.
+- **Start over:** **Settings → Statistics → Reset all statistics…**. The dialog shows the lifetime
+  total that will be erased, and you have to type `RESET`. Export first if you might want them
+  back: export → reset → import gives back exactly the same totals.
+- **Delete completely:** quit the app and delete `stats.db`, `stats.backup.db` (and any
+  `stats.db-wal`, `stats.db-shm`, `stats.corrupt-*.db`) from the folder above. Uninstalling does
+  **not** delete them.
+
+---
+
+## 4. macOS app (`desktop-mac/`)
 
 **Safety:** the app runs as your normal user, never as root. Each change asks for your password
 in the standard macOS dialog, then one small root script backs up, swaps the file in with one
@@ -182,8 +376,8 @@ cd adblocker/desktop-mac
 ```
 
 This installs the requirements into `desktop-mac/.venv`, runs the shared and macOS tests,
-generates the icons, builds **`desktop-mac/dist/MyAdBlocker.app`** from `MyAdBlocker.spec` and
-ad-hoc signs it. Drag it to **/Applications**. (GitHub Actions also builds it: see section 5.)
+generates the icons, builds **`desktop-mac/dist/Snip.app`** from `Snip.spec` and
+ad-hoc signs it. Drag it to **/Applications**. (GitHub Actions also builds it: see section 6.)
 
 **First launch: "unidentified developer".** The app isn't notarized (that needs a paid Apple
 Developer account). **Right-click (or Control-click) the app → Open → Open.** If you still get
@@ -193,10 +387,17 @@ a warning, go to **System Settings → Privacy & Security** and click **Open Any
 
 | What | Where |
 |---|---|
-| Hosts file / backup | `/etc/hosts` / `/etc/hosts.myadblocker.bak` |
-| Settings + list cache | `~/Library/Application Support/MyAdBlocker/` |
-| Log | `~/Library/Logs/MyAdBlocker/myadblocker.log` |
-| Start at login | `~/Library/LaunchAgents/com.myadblocker.app.plist` |
+| Hosts file / backup | `/etc/hosts` / `/etc/hosts.snip.bak` |
+| Settings + list cache | `~/Library/Application Support/Snip/` |
+| Lifetime statistics | `~/Library/Application Support/Snip/stats.db` (+ `stats.backup.db`) |
+| Log | `~/Library/Logs/Snip/` (`snip.log`, `dns-filter.log`, `chrome-bridge.log`) |
+| Start at login | `~/Library/LaunchAgents/com.snip.desktop.plist` |
+| DNS filter (if on) | `/Library/LaunchDaemons/com.snip.dnsfilter.plist`, saved DNS settings in `dns_original.json` |
+| Chrome bridge | `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.snip.stats.json` (and the same for Edge, Brave, Chromium if installed) |
+
+**Uninstall (macOS):** in the app, turn on **Settings → Blocking method → Hosts file** if the DNS
+filter is on, turn protection off, then quit and delete the app. Statistics stay in the folder
+above until you delete them.
 
 ### Getting your old hosts file back (macOS)
 
@@ -204,23 +405,23 @@ In the app: **Settings → Restore original…**, or just turn protection off (r
 section). Last resort, in Terminal:
 
 ```bash
-sudo cp /etc/hosts.myadblocker.bak /etc/hosts
+sudo cp /etc/hosts.snip.bak /etc/hosts
 sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
 ```
 
 ---
 
-## 4. Windows app (`desktop-windows/`)
+## 5. Windows app (`desktop-windows/`)
 
 **How it differs from the Mac app:**
 
-- **Admin rights:** the built `MyAdBlocker.exe` asks for administrator rights (UAC) when it
+- **Admin rights:** the built `Snip.exe` asks for administrator rights (UAC) when it
   starts, because it writes `C:\Windows\System32\drivers\etc\hosts`. When run from source
   without admin rights, it relaunches itself through the UAC prompt.
 - **Writing:** temp file + `os.replace`. If the hosts file has the **read-only** attribute, the
   app clears it, writes, and puts it back (even if the write fails).
 - **DNS:** `ipconfig /flushdns`, run hidden.
-- **Start with Windows:** a Task Scheduler task called **MyAdBlocker** that runs at sign-in
+- **Start with Windows:** a Task Scheduler task called **Snip** that runs at sign-in
   "with highest privileges", so there's no UAC prompt at every boot. Turning the setting off
   deletes the task.
 - **Look:** DM Sans is loaded privately for the app (falls back to Segoe UI); the window follows
@@ -230,10 +431,13 @@ sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
 
 | What | Where |
 |---|---|
-| Hosts file / backup | `C:\Windows\System32\drivers\etc\hosts` / `hosts.myadblocker.bak` next to it |
-| Settings + list cache | `%APPDATA%\MyAdBlocker\` |
-| Log | `%LOCALAPPDATA%\MyAdBlocker\logs\myadblocker.log` |
-| Start with Windows | Task Scheduler → Task Scheduler Library → **MyAdBlocker** |
+| Hosts file / backup | `C:\Windows\System32\drivers\etc\hosts` / `hosts.snip.bak` next to it |
+| Settings + list cache | `%APPDATA%\Snip\` |
+| Lifetime statistics | `%APPDATA%\Snip\stats.db` (+ `stats.backup.db`) |
+| Log | `%LOCALAPPDATA%\Snip\logs\` (`snip.log`, `dns-filter.log`, `chrome-bridge.log`) |
+| Start with Windows | Task Scheduler → Task Scheduler Library → **Snip** |
+| DNS filter (if on) | Task Scheduler → **Snip DNS** (SYSTEM, at boot) |
+| Chrome bridge | `SnipHost.exe` next to the app (no admin rights, so Chrome can start it), registered under `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.snip.stats` (and Edge, Brave, Chromium) |
 
 ### Option A: build it on a Windows PC
 
@@ -249,14 +453,14 @@ sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
    ```
 
    This creates `.venv`, installs the requirements, runs the tests, makes `icon.ico`, and
-   builds **`desktop-windows\dist\MyAdBlocker\MyAdBlocker.exe`** (windowed, `--uac-admin`).
+   builds **`desktop-windows\dist\Snip\Snip.exe`** (windowed, `--uac-admin`).
 4. *(Optional) installer:* install [Inno Setup 6](https://jrsoftware.org/isdl.php), then:
 
    ```bat
-   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\MyAdBlocker.iss
+   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\Snip.iss
    ```
 
-   → `desktop-windows\installer\Output\MyAdBlocker-Setup.exe`
+   → `desktop-windows\installer\Output\Snip-Setup.exe`
 
 Run from source instead: `cd adblocker\desktop-windows`, `py -3 -m venv .venv`,
 `.venv\Scripts\python -m pip install -r requirements.txt`, `.venv\Scripts\python main.py`.
@@ -266,37 +470,41 @@ Run from source instead: `cd adblocker\desktop-windows`, `py -3 -m venv .venv`,
 Push the repo to GitHub. The **Build Windows app** workflow (`.github/workflows/build-windows.yml`)
 runs on every push, or by hand from **Actions → Build Windows app → Run workflow**. It runs the
 tests, builds with PyInstaller, smoke-tests the `.exe` on a copy of the hosts file, builds the
-installer with Inno Setup, and uploads **MyAdBlocker-Setup.exe**. Download it from the run's
+installer with Inno Setup, and uploads **Snip-Setup.exe**. Download it from the run's
 page under **Artifacts** (it comes zipped; unzip it).
 
 ### Install on Windows
 
-1. Run **MyAdBlocker-Setup.exe**. Windows SmartScreen may say *"Windows protected your PC"*
+1. Run **Snip-Setup.exe**. Windows SmartScreen may say *"Windows protected your PC"*
    because the installer isn't code-signed: click **More info → Run anyway**.
 2. Choose whether you want a desktop shortcut. You get a Start Menu entry either way.
-3. Start MyAdBlocker and click **Yes** in the UAC prompt (every launch, except when it starts
+3. Start Snip and click **Yes** in the UAC prompt (every launch, except when it starts
    automatically at sign-in).
 4. Flip the switch on. The icon lives in the system tray (it may be under the **^** overflow
    arrow; drag it onto the taskbar to keep it visible). Left-click it to open the window.
 
 ### Uninstall on Windows
 
-**Settings → Apps → Installed apps → MyAdBlocker → Uninstall** (or the Start Menu's
-*Uninstall MyAdBlocker*). The uninstaller:
+**Settings → Apps → Installed apps → Snip → Uninstall** (or the Start Menu's
+*Uninstall Snip*). The uninstaller:
 
 - closes the app,
-- runs `MyAdBlocker.exe --uninstall`, which **removes MyAdBlocker's section** from the hosts file.
+- runs `Snip.exe --uninstall`, which **removes Snip's section** from the hosts file.
   That gives you back your original file, while keeping any lines you added yourself since.
-  If the markers were damaged, it restores the original from `hosts.myadblocker.bak` instead.
-- deletes the **MyAdBlocker** start-up task and flushes the DNS cache.
+  If the markers were damaged, it restores the original from `hosts.snip.bak` instead.
+- if the DNS filter was on, puts each network adapter's DNS settings back and deletes the
+  **Snip DNS** task,
+- removes the Chrome bridge registration,
+- deletes the **Snip** start-up task and flushes the DNS cache.
 
-It leaves `%APPDATA%\MyAdBlocker` (your settings) and the backup file, in case you reinstall.
-Delete them by hand if you want them gone.
+It **keeps** `%APPDATA%\Snip` (your settings and your lifetime statistics, `stats.db`)
+and the hosts backup, so a reinstall continues the same totals. Delete that folder by hand if
+you want them gone.
 
 ### Windows Defender (important)
 
 Windows Defender often treats *any* program that edits the hosts file as suspicious and may
-report **`SettingsModifier:Win32/HostsFileHijack`**, then undo the change. MyAdBlocker reads the
+report **`SettingsModifier:Win32/HostsFileHijack`**, then undo the change. Snip reads the
 file back after every write, so if that happens you get a clear message instead of a false
 "Protected". To allow it:
 
@@ -304,7 +512,7 @@ file back after every write, so if that happens you get a clear message instead 
 2. Open the blocked item about the hosts file and choose **Actions → Allow on device**,
    **or** go to **Virus & threat protection settings → Exclusions → Add or remove exclusions →
    Add an exclusion → File** and choose `C:\Windows\System32\drivers\etc\hosts`.
-3. Turn protection on again in MyAdBlocker.
+3. Turn protection on again in Snip.
 
 Other antivirus programs have similar "allow" or "exclusion" settings.
 
@@ -314,13 +522,13 @@ In the app: **Settings → Restore original…**, or turn protection off. Last r
 Command Prompt opened **as administrator**:
 
 ```bat
-copy /Y C:\Windows\System32\drivers\etc\hosts.myadblocker.bak C:\Windows\System32\drivers\etc\hosts
+copy /Y C:\Windows\System32\drivers\etc\hosts.snip.bak C:\Windows\System32\drivers\etc\hosts
 ipconfig /flushdns
 ```
 
 ---
 
-## 5. Tests and CI
+## 6. Tests and CI
 
 All suites run on a Mac (the Windows tests fake the Windows APIs and commands):
 
@@ -336,25 +544,42 @@ Run each folder separately (both apps have a `main.py`, so one combined run woul
 - **Shared:** the section writer (keeps your lines, CRLF, allowlist, damaged markers), backup
   once, atomic write, restore, a reverted write being detected, the controller end to end,
   uninstall cleanup, the blocklist parser, settings, single instance.
+- **Statistics:** the hourly → daily roll-up never changes totals; lifetime totals equal the sum
+  of the daily rows; data survives closing and reopening and a simulated crash mid-write (a
+  child process killed with `os._exit` inside a transaction, and after commits without
+  closing); a damaged database is renamed to `stats.corrupt-<date>.db` and the user is told,
+  with and without a healthy backup; the daily backup; migration from the older schema;
+  export → reset → import gives back the same totals and importing twice adds nothing;
+  period grouping, top domains, milestones, the recorder.
+- **DNS filter:** a real server on a random high port with a fake upstream (never the system
+  DNS): blocked A/AAAA/other answers, forwarding, TCP, truncation, health check, no loops,
+  loopback-only. **Chrome bridge:** message framing, validation, each batch counted once, the
+  extension ID matching the manifest key.
 - **macOS:** the root script and AppleScript quoting (actually executed, unprivileged, in a temp
   folder), the cancelled password prompt, the LaunchAgent, font registration.
 - **Windows (mocked):** paths, the read-only attribute (cleared, then restored, even on
   failure), `ipconfig /flushdns` with `CREATE_NO_WINDOW`, the `schtasks` arguments and task XML,
-  the UAC relaunch logic, the mutex, fonts, DPI, the dark title bar and the Defender message.
+  the UAC relaunch logic, the mutex, fonts, DPI, the dark title bar and the Defender message,
+  the DNS filter task and adapter settings (switched only after the filter answers, restored
+  exactly), the Chrome bridge registry keys, and that the uninstaller never deletes
+  `%APPDATA%\Snip`.
+- **macOS DNS filter:** the root script's order (filter answering before any DNS change),
+  saved settings never overwritten with `127.0.0.1`, the LaunchDaemon, and the Chrome bridge
+  run end to end the way Chrome starts it.
 
 Try either app on a **copy** of the hosts file (no password or admin needed):
 
 ```bash
 cp /etc/hosts /tmp/hosts-test
-MYADBLOCKER_HOSTS=/tmp/hosts-test .venv/bin/python main.py
+SNIP_HOSTS=/tmp/hosts-test .venv/bin/python main.py
 ```
 
 **GitHub Actions** (`.github/workflows/`), on every push and by hand (*Run workflow*):
 
 - `build-windows.yml` (windows-latest): tests → PyInstaller → Inno Setup → artifact
-  **MyAdBlocker-Setup**.
-- `build-mac.yml` (macos-latest): `build.sh` (tests included) → artifact **MyAdBlocker-mac**
-  (`MyAdBlocker-mac.zip`). Same "unidentified developer" step on first launch.
+  **Snip-Setup**.
+- `build-mac.yml` (macos-latest): `build.sh` (tests included) → artifact **Snip-mac**
+  (`Snip-mac.zip`). Same "unidentified developer" step on first launch.
 
 ---
 
@@ -363,6 +588,13 @@ MYADBLOCKER_HOSTS=/tmp/hosts-test .venv/bin/python main.py
 - **Same-domain ads.** Hosts-file blocking works on whole domains. YouTube, Facebook and
   Instagram serve ads from the same domains as their content, so the desktop app can't block
   them without breaking the site. The Chrome extension handles YouTube ads separately.
+- **YouTube changes often.** Ads may come back after a YouTube update; update the `CONFIG`
+  blocks in `content/youtube-main.js` / `content/youtube.js` (see section 1).
+- **YouTube may make you wait instead.** When an ad isn't watched, YouTube's *server* sometimes
+  holds the video back for about as long as the ad would have run: a black player with a
+  spinner, then the video starts on its own, with no ad. In testing this was 7–35 s on some
+  videos and 0–2 s on others. It happens on the server, so no browser extension can remove it;
+  the ads themselves still never play.
 - **Your own DNS settings can bypass the hosts file.** Some browsers and features resolve names
   themselves:
   - "Secure DNS" / DNS over HTTPS in Chrome, Edge or Firefox (with a custom provider)
@@ -378,7 +610,7 @@ MYADBLOCKER_HOSTS=/tmp/hosts-test .venv/bin/python main.py
   task avoids the prompt at sign-in.
 - **Windows: not code-signed.** SmartScreen warns about the installer and Defender may block
   hosts edits (see *Windows Defender* above). Code signing needs a paid certificate.
-- **Windows: command line output.** `MyAdBlocker.exe` is a windowed app, so `--status` etc. run
+- **Windows: command line output.** `Snip.exe` is a windowed app, so `--status` etc. run
   but print nothing in a console. Use `python main.py --status` from source to see output.
 - **Windows: big lists.** With all three lists (~290k domains), Windows' DNS Client service can
   get slow with a very large hosts file. One or two lists is plenty.
@@ -388,15 +620,31 @@ MYADBLOCKER_HOSTS=/tmp/hosts-test .venv/bin/python main.py
   a subset of EasyList (domain-only rules).
 - **Stats.** Blocked-request counts use `onRuleMatchedDebug`, which Chrome only provides to
   unpacked (developer-mode) extensions, which is how this one is installed.
+- **Statistics with the hosts-file method** can only include the Chrome extension's blocks.
+  For every app, switch to the DNS filter. The DNS filter counts a blocked *name* at most once
+  every 2 seconds (an app asks for IPv4 and IPv6 at the same moment), so its numbers are
+  "blocked lookups", not "ads on screen".
+- **DNS filter and other DNS tools.** VPNs, DNS profiles and browsers' "Secure DNS" send lookups
+  elsewhere, so they bypass the filter just like the hosts file. Another program already
+  using port 53 on `127.0.0.1` (some developer tools do) stops it from starting; the app then
+  leaves your DNS settings unchanged and tells you.
+- **Not tested here:** the real DNS switch and LaunchDaemon on macOS (they need your password
+  and change system DNS), anything on real Windows, and the Chrome bridge inside real Chrome.
+  The code paths are covered by the tests above, with the system calls faked.
 
 ---
 
 ## Manual steps checklist
 
 1. **Chrome:** `chrome://extensions` → Developer mode → Load unpacked → `adblocker/chrome-extension`.
-2. **Mac app:** `cd adblocker/desktop-mac && ./build.sh`, drag `dist/MyAdBlocker.app` to
+2. **Mac app:** `cd adblocker/desktop-mac && ./build.sh`, drag `dist/Snip.app` to
    /Applications, right-click → **Open** the first time, flip the switch, enter your password.
-3. **Windows app:** get `MyAdBlocker-Setup.exe` (GitHub Actions artifact, or `build.bat` + Inno
+3. **Windows app:** get `Snip-Setup.exe` (GitHub Actions artifact, or `build.bat` + Inno
    Setup on a PC), run it (SmartScreen: **More info → Run anyway**), click **Yes** in the UAC
    prompt, flip the switch. If Defender blocks it, allow it as described above.
 4. *(Optional)* **Settings → Start at login / Start with Windows.**
+5. *(Optional)* **Settings → Blocking method → DNS filter** to count every blocked lookup.
+   Then check that websites still load.
+6. *(Optional)* **Chrome statistics:** export the extension's settings (Options → Export),
+   reload the extension in `chrome://extensions` (it gets its fixed ID), import the settings,
+   and open the desktop app once so it registers the bridge.

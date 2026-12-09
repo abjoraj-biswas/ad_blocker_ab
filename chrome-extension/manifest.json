@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "MyAdBlocker",
-  "short_name": "MyAdBlocker",
-  "version": "1.0.0",
-  "description": "A personal, private ad and tracker blocker. No analytics, no remote calls.",
+  "name": "Snip",
+  "short_name": "Snip",
+  "version": "1.1.2",
+  "description": "Snip: cut out ads and trackers. Private: no analytics, no remote calls.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxRcEpsZLSka9f56y7Xaj/ktzR+3LD33tqSIw46wE2IfWQXRyWuTYPg5t4KaW9FfSAX2kbB1IcKSSEtJnagnmKxmrN8lmwKnUDk1z/VO3ZlY7FT+5j83F7anBhYNuA0AY4g660akeWjMZ3oAb3VyZz2oxL/h9yO8DjCg64x7qrRpCcf8wJNlrJ+qU3v06DyrLI8jRmHESJyMZJYdBgVin4+U6JKZ+04YzZHDt+cZDKHng38SoIaPk7/J+B3IMDhVUVOZzz8Xzg4xT/yCLALB1htKn347cdBn0K6BHKc9KewaYIdZxMA+cD8UsFBCozonmMPhA/KNO8Q3cFMIIdogxMwIDAQAB",
   "minimum_chrome_version": "111",
   "icons": {
     "16": "icons/icon16.png",
@@ -12,7 +13,7 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "MyAdBlocker",
+    "default_title": "Snip",
     "default_popup": "popup/popup.html",
     "default_icon": {
       "16": "icons/icon16.png",
@@ -30,30 +31,61 @@
     "declarativeNetRequest",
     "declarativeNetRequestFeedback",
     "storage",
-    "tabs"
+    "tabs",
+    "nativeMessaging",
+    "alarms"
   ],
-  "host_permissions": ["<all_urls>"],
+  "host_permissions": [
+    "<all_urls>"
+  ],
   "declarative_net_request": {
     "rule_resources": [
       {
         "id": "default",
         "enabled": true,
         "path": "rules/rules.json"
+      },
+      {
+        "id": "youtube",
+        "enabled": true,
+        "path": "rules/youtube.json"
       }
     ]
   },
   "content_scripts": [
     {
-      "matches": ["http://*/*", "https://*/*"],
-      "js": ["content/cosmetic.js"],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content/cosmetic.js"
+      ],
       "run_at": "document_start",
       "all_frames": true
     },
     {
-      "matches": ["*://*.youtube.com/*"],
-      "js": ["content/youtube.js"],
+      "matches": [
+        "*://*.youtube.com/*",
+        "*://*.youtube-nocookie.com/*"
+      ],
+      "js": [
+        "content/youtube.js"
+      ],
       "run_at": "document_start",
-      "all_frames": false
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "*://*.youtube.com/*",
+        "*://*.youtube-nocookie.com/*"
+      ],
+      "js": [
+        "content/youtube-main.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
     }
   ]
 }

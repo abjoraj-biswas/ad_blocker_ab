@@ -2,55 +2,76 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>MyAdBlocker</title>
+  <title>Snip</title>
   <link rel="stylesheet" href="../styles/tokens.css">
   <link rel="stylesheet" href="../styles/components.css">
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <main class="popup" id="app" data-state="loading">
-    <header class="header">
-      <div class="brand">
-        <img src="../icons/logo-mark.svg" alt="" width="24" height="24">
-        <span class="name">MyAdBlocker</span>
-      </div>
-      <button class="switch" id="powerSwitch" role="switch" aria-checked="true" aria-label="Protection">
-        <span class="knob"></span>
-      </button>
-    </header>
-
-    <section class="site card">
-      <span class="pill" id="statusText">Protected</span>
-      <span class="host" id="hostName">–</span>
-    </section>
-
-    <section class="stats">
-      <div class="stat card">
-        <span class="t-label">This page</span>
-        <span class="num" id="pageCount">0</span>
-        <span class="t-small">ads and trackers</span>
-      </div>
-      <div class="stat card">
-        <span class="t-label">All time</span>
-        <span class="num" id="totalCount">0</span>
-        <span class="t-small">ads and trackers</span>
-      </div>
-    </section>
-
-    <button class="btn primary block" id="pauseBtn" type="button">Pause on this site</button>
-
-    <p class="hint" id="hint" hidden></p>
-
-    <footer class="footer">
-      <a class="btn ghost" href="#" id="optionsLink">Allowlist and rules</a>
-      <a class="icon-btn" id="openOptions" href="#" title="Settings" aria-label="Open settings">
+    <header class="topbar">
+      <a class="round-btn" id="statsLink" href="#" title="Statistics" aria-label="Open statistics">
         <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
-             stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+             stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 20V12M12 20V5M19 20v-5"/>
+        </svg>
+      </a>
+      <span class="name">Snip</span>
+      <a class="round-btn" id="openOptions" href="#" title="Settings" aria-label="Open settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+             stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
           <path d="M4 7h10M18 7h2M4 17h4M12 17h8"/>
           <circle cx="16" cy="7" r="2"/>
           <circle cx="10" cy="17" r="2"/>
         </svg>
       </a>
+    </header>
+
+    <div class="hero">
+      <button class="power" id="powerSwitch" type="button" role="switch" aria-checked="true"
+              aria-label="Protection" title="Turn protection on/off">
+        <span class="halo halo-outer" aria-hidden="true"></span>
+        <span class="halo halo-inner" aria-hidden="true"></span>
+        <span class="disc" aria-hidden="true">
+          <svg class="mark" viewBox="180 180 664 664" width="48" height="48">
+            <defs>
+              <clipPath id="popupMarkUR"><polygon points="-512,-562.9116882454314 1536,1485.0883117545686 1536,-1000"/></clipPath>
+              <clipPath id="popupMarkLL"><polygon points="-512,-461.08831175456856 1536,1586.9116882454314 -1000,2000"/></clipPath>
+            </defs>
+            <g fill="currentColor">
+              <g transform="translate(20,20)"><circle cx="512" cy="512" r="300" clip-path="url(#popupMarkUR)"/></g>
+              <g transform="translate(-20,-20)"><circle cx="512" cy="512" r="300" clip-path="url(#popupMarkLL)"/></g>
+            </g>
+          </svg>
+        </span>
+      </button>
+    </div>
+
+    <h1 class="status" id="statusText">Protected</h1>
+
+    <div class="site-pill">
+      <span class="dot" aria-hidden="true"></span>
+      <span class="host" id="hostName">–</span>
+    </div>
+
+    <section class="stats-card" aria-label="Blocked ads and trackers">
+      <div class="stat-half">
+        <span class="stat-num" id="pageCount">0</span>
+        <span class="stat-label">This page</span>
+      </div>
+      <span class="divider" aria-hidden="true"></span>
+      <div class="stat-half">
+        <span class="stat-num" id="totalCount">0</span>
+        <span class="stat-label">All time</span>
+      </div>
+    </section>
+
+    <button class="pause-btn" id="pauseBtn" type="button">Pause on this site</button>
+
+    <p class="hint" id="hint" hidden></p>
+
+    <footer class="footer">
+      <a class="text-link" href="#" id="optionsLink">Allowlist and rules</a>
     </footer>
   </main>
   <script src="popup.js"></script>

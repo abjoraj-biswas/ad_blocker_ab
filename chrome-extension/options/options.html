@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>MyAdBlocker · Settings</title>
+  <title>Snip · Settings</title>
   <link rel="stylesheet" href="../styles/tokens.css">
   <link rel="stylesheet" href="../styles/components.css">
   <link rel="stylesheet" href="options.css">
@@ -12,23 +12,23 @@
     <aside class="sidebar">
       <div class="brand">
         <img src="../icons/logo-mark.svg" alt="" width="28" height="28">
-        <span class="name">MyAdBlocker</span>
+        <span class="name">Snip</span>
       </div>
 
-      <nav aria-label="Sections">
-        <a href="#allowlist" class="active">
+      <nav aria-label="Sections" role="tablist" aria-orientation="vertical">
+        <a href="#allowlist" id="tab-allowlist" role="tab" aria-controls="panel-allowlist" aria-selected="true" tabindex="0" class="active">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
           Allowlist
         </a>
-        <a href="#custom">
+        <a href="#custom" id="tab-custom" role="tab" aria-controls="panel-custom" aria-selected="false" tabindex="-1">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/></svg>
           Custom rules
         </a>
-        <a href="#stats">
+        <a href="#stats" id="tab-stats" role="tab" aria-controls="panel-stats" aria-selected="false" tabindex="-1">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>
           Stats
         </a>
-        <a href="#backup">
+        <a href="#backup" id="tab-backup" role="tab" aria-controls="panel-backup" aria-selected="false" tabindex="-1">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/></svg>
           Backup
         </a>
@@ -46,14 +46,16 @@
 
     <main class="content">
       <header class="page-head">
-        <h1 class="t-title">Settings</h1>
-        <p class="muted">Changes apply right away in every tab.</p>
+        <h1 class="t-title" id="pageTitle">Allowlist</h1>
+        <p class="muted" data-desc="allowlist">Sites where blocking is paused. Subdomains are included, so
+          <code>example.com</code> also covers <code>shop.example.com</code>.</p>
+        <p class="muted" data-desc="custom" hidden>Extra domains to block everywhere, on top of the built-in list.</p>
+        <p class="muted" data-desc="stats" hidden>How many ads and trackers this extension has blocked in Chrome.</p>
+        <p class="muted" data-desc="backup" hidden>Save your allowlist and custom rules to a file, or load them from one.</p>
       </header>
 
-      <section id="allowlist" class="panel card">
-        <h2 class="t-label">Allowlist</h2>
-        <p class="desc">Sites where blocking is paused. Subdomains are included, so
-          <code>example.com</code> also covers <code>shop.example.com</code>.</p>
+      <section id="panel-allowlist" class="panel card" role="tabpanel" aria-labelledby="tab-allowlist">
+        <h2 class="t-label">Paused sites</h2>
         <form class="add-row" data-list="allowlist">
           <input type="text" placeholder="example.com" aria-label="Domain to allow" autocomplete="off" spellcheck="false">
           <button class="btn primary" type="submit">Add</button>
@@ -61,9 +63,8 @@
         <ul class="domain-list" id="allowlistItems"></ul>
       </section>
 
-      <section id="custom" class="panel card">
-        <h2 class="t-label">Custom rules</h2>
-        <p class="desc">Extra domains to block everywhere, on top of the built-in list.</p>
+      <section id="panel-custom" class="panel card" role="tabpanel" aria-labelledby="tab-custom" hidden>
+        <h2 class="t-label">Blocked domains</h2>
         <form class="add-row" data-list="customBlock">
           <input type="text" placeholder="tracker.example.net" aria-label="Domain to block" autocomplete="off" spellcheck="false">
           <button class="btn primary" type="submit">Block</button>
@@ -71,8 +72,8 @@
         <ul class="domain-list" id="customBlockItems"></ul>
       </section>
 
-      <section id="stats" class="panel card">
-        <h2 class="t-label">Stats</h2>
+      <section id="panel-stats" class="panel card" role="tabpanel" aria-labelledby="tab-stats" hidden>
+        <h2 class="t-label">All time</h2>
         <div class="stat-row">
           <div class="stat-inline">
             <span class="num" id="totalCount">0</span>
@@ -82,9 +83,9 @@
         </div>
       </section>
 
-      <section id="backup" class="panel card">
-        <h2 class="t-label">Backup</h2>
-        <p class="desc">Save your allowlist and custom rules to a file, or load them from one.</p>
+      <section id="panel-backup" class="panel card" role="tabpanel" aria-labelledby="tab-backup" hidden>
+        <h2 class="t-label">Settings file</h2>
+        <p class="desc">Changes apply right away in every tab. The file holds your allowlist and custom rules.</p>
         <div class="button-row">
           <button class="btn" id="exportBtn" type="button">Export settings</button>
           <label class="btn" for="importFile">Import settings</label>

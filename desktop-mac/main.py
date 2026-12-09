@@ -1,12 +1,12 @@
 """
-MyAdBlocker for macOS: system-wide ad blocking through /etc/hosts.
+Snip for macOS: cut out ads and trackers system-wide, through /etc/hosts.
 
   python main.py                 open the window (and the menu bar icon)
   python main.py --background    start hidden in the menu bar (used at login)
   python main.py --status | --enable | --disable | --update | --restore
 
-Set MYADBLOCKER_HOSTS=/some/file to work on a copy instead of the real
-hosts file (no password needed if that file is writable).
+Set SNIP_HOSTS=/some/file to work on a copy instead of the real hosts
+file (no password needed if that file is writable).
 
 All app logic lives in ../desktop-shared. This file only sets up the
 import path and the macOS platform.

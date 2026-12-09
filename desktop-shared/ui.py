@@ -1,10 +1,10 @@
 """
-ui.py: the MyAdBlocker window (CustomTkinter).
+ui.py: the Snip window (CustomTkinter).
 
 Looks: colours, sizes and spacing come from theme.py, which is generated from
 design/tokens.json (shared with the Chrome extension). Font: DM Sans (fonts.py).
 
-Pages: Dashboard · Blocklists · Custom · Settings
+Pages: Dashboard · Statistics · Blocklists · Custom · Settings
 
 Threading model: anything slow (downloads, the admin password prompt)
 runs in a worker thread via `run_task`. Workers never touch Tk; they post
@@ -13,22 +13,27 @@ every 100 ms, so the window never freezes.
 """
 from __future__ import annotations
 
+import json
 import logging
 import queue
 import ssl
 import threading
 import urllib.error
 from datetime import datetime
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 from typing import Any, Callable
 
 import customtkinter as ctk
 from PIL import Image
 
 import blocklists
+import dns_filter
 import fonts
+import stats as stats_mod
+import stats_ui
 import theme as T
 import hosts_manager
+import migration
 import platform_base
 from controller import Controller
 
@@ -84,7 +89,7 @@ def friendly_error(exc: BaseException) -> tuple[str, str]:
                 f"({getattr(exc, 'reason', exc)})")
     if isinstance(exc, PermissionError):
         return ("Permission denied",
-                "MyAdBlocker couldn't write the hosts file. It may be locked by security or "
+                "Snip couldn't write the hosts file. It may be locked by security or "
                 "antivirus software. Allow the change there and try again." + log_hint)
     if isinstance(exc, hosts_manager.HostsFormatError):
         return ("Hosts file needs attention",
@@ -93,14 +98,20 @@ def friendly_error(exc: BaseException) -> tuple[str, str]:
                 "or use 'Restore original hosts file' in Settings. Nothing was changed.")
     if isinstance(exc, FileNotFoundError) and "backup" in str(exc).lower():
         return ("No backup yet",
-                "There's no backup to restore. MyAdBlocker makes one the first time it "
+                "There's no backup to restore. Snip makes one the first time it "
                 "changes the hosts file, and it hasn't changed it yet.")
     if isinstance(exc, platform_base.HostsVerifyError):
         return ("Hosts file change was blocked",
-                f"{exc}\n\nAllow MyAdBlocker (or the hosts file) in your security software, "
+                f"{exc}\n\nAllow Snip (or the hosts file) in your security software, "
                 "then try again." + log_hint)
     if isinstance(exc, platform_base.HostsWriteError):
         return "Couldn't update the hosts file", f"{exc}\n\nThe hosts file was not changed." + log_hint
+    if isinstance(exc, platform_base.DnsFilterError):
+        return "DNS filter", str(exc) + log_hint
+    if isinstance(exc, (json.JSONDecodeError, UnicodeDecodeError)):
+        return "Couldn't read that file", "It isn't a Snip statistics export (statistics.json)."
+    if isinstance(exc, stats_mod.StatsError):
+        return "Statistics", str(exc)
     if isinstance(exc, ValueError):
         return "Check your input", str(exc)
     return "Something went wrong", f"{type(exc).__name__}: {exc}" + log_hint
@@ -228,7 +239,9 @@ def toggle(master, command, big: bool = False) -> ctk.CTkSwitch:
 # ---------------------------------------------------------------------------
 
 class App(ctk.CTk):
-    PAGES = ("Dashboard", "Blocklists", "Custom", "Settings")
+    PAGES = ("Dashboard", "Statistics", "Blocklists", "Custom", "Settings")
+    SCROLLING = ("Statistics", "Settings")
+    STATS_REFRESH_MS = 5000
 
     def __init__(self, controller: Controller, start_hidden: bool = False):
         ctk.set_appearance_mode(APPEARANCE.get(controller.settings.get("theme", "system"), "System"))
@@ -241,8 +254,11 @@ class App(ctk.CTk):
         self._busy = False
         self._busy_widgets: list = []
         self.menubar = None
+        self.current_page = "Dashboard"
+        self.milestone_text = ""
+        self.recorder = None
 
-        self.title("MyAdBlocker")
+        self.title("Snip")
         self.geometry("860x580")
         self.minsize(760, 520)
         self._set_window_icon()
@@ -260,6 +276,58 @@ class App(ctk.CTk):
 
         self.after(100, self._poll_queue)
         self.after(4000, self._auto_update_check)
+        self._start_statistics()
+        if not start_hidden:
+            self.after(900, self._old_app_notice)
+
+    def _old_app_notice(self):
+        """Once: the old MyAdBlocker app is still installed and can go."""
+        msg = migration.old_app_message(self.P, self.ctrl.settings)
+        if msg:
+            self.ctrl.settings["legacy_app_notice_shown"] = True
+            self.ctrl.save_settings()
+            messagebox.showinfo("MyAdBlocker is now Snip", msg, parent=self)
+
+    # ------------------------------------------------------------ statistics
+    def _start_statistics(self):
+        """Protected time (hosts-file method), the Chrome bridge registration,
+        housekeeping, and any message about a repaired statistics file."""
+        try:
+            self.P.register_native_host()
+        except Exception:  # noqa: BLE001 (Chrome counts just won't arrive)
+            log.exception("Couldn't register the Chrome statistics bridge")
+        db = self.ctrl.stats
+        if db is None:
+            self.status_label.configure(text=f"Statistics unavailable: {self.ctrl.stats_error}")
+            return
+        # With the DNS filter, its service counts protected time instead.
+        self.recorder = stats_mod.Recorder(
+            db, interval=5.0,
+            protected=lambda: self.ctrl.method == "hosts" and bool(self.ctrl.settings["protection_enabled"]),
+        ).start()
+        self._update_milestone()
+        notice = db.take_notice()
+        if notice:
+            self.after(600, lambda: messagebox.showwarning("Statistics file was repaired", notice, parent=self))
+        self.after(self.STATS_REFRESH_MS, self._stats_tick)
+
+    def _stats_tick(self):
+        if self.current_page == "Statistics" and self.state() != "withdrawn":
+            self.stats_page.refresh()
+        self._update_milestone()
+        self.after(self.STATS_REFRESH_MS, self._stats_tick)
+
+    def _update_milestone(self):
+        """A quiet line on the Dashboard, once per milestone."""
+        db = self.ctrl.stats
+        if not db:
+            return
+        m = db.pending_milestone()
+        if m:
+            since = stats_ui.format_since(db.lifetime()["first_use"])
+            self.milestone_text = f"Milestone: {m:,} ads and trackers blocked {since}."
+            db.mark_milestones_shown()
+        self.milestone.configure(text=self.milestone_text)
 
     # ----------------------------------------------------------------- setup
     def _set_window_icon(self):
@@ -297,7 +365,7 @@ class App(ctk.CTk):
         brand.pack(fill="x", padx=20, pady=(T.SPACE[5], T.SPACE[5]))
         self._logo = ctk.CTkImage(Image.open(self.P.resource_path("assets/mark.png")), size=(26, 26))
         ctk.CTkLabel(brand, image=self._logo, text="").pack(side="left")
-        ctk.CTkLabel(brand, text="MyAdBlocker", font=font(16, "bold"),
+        ctk.CTkLabel(brand, text="Snip", font=font(16, "bold"),
                      text_color=TEXT).pack(side="left", padx=T.SPACE[2])
 
         self._nav = {}
@@ -310,7 +378,7 @@ class App(ctk.CTk):
             b.pack(fill="x", padx=12, pady=2)
             self._nav[name] = b
 
-        ctk.CTkLabel(side, text="Version 1.0", font=font(T.FONT_SIZE["small"]),
+        ctk.CTkLabel(side, text=f"Version {platform_base.APP_VERSION.rsplit('.', 1)[0]}", font=font(T.FONT_SIZE["small"]),
                      text_color=MUTED).pack(side="bottom", pady=16)
 
         # Content area + status bar -------------------------------------------
@@ -320,12 +388,26 @@ class App(ctk.CTk):
         right.grid_columnconfigure(0, weight=1)
 
         self._pages = {}
-        for name, builder in zip(self.PAGES, (self._build_dashboard, self._build_sources,
-                                              self._build_custom, self._build_settings)):
-            frame = ctk.CTkFrame(right, fg_color="transparent")
-            frame.grid(row=0, column=0, sticky="nsew", padx=T.SPACE[6], pady=(T.SPACE[6], T.SPACE[2]))
+        self._scrollers = {}
+        for name, builder in zip(self.PAGES, (self._build_dashboard, self._build_statistics,
+                                              self._build_sources, self._build_custom,
+                                              self._build_settings)):
+            # Every page gets an identical full-size holder, so a raised page
+            # always covers the others completely.
+            holder = ctk.CTkFrame(right, fg_color=BG, corner_radius=0)
+            holder.grid(row=0, column=0, sticky="nsew")
+            if name in self.SCROLLING:
+                frame = ctk.CTkScrollableFrame(holder, fg_color="transparent",
+                                               scrollbar_button_color=T.LINE,
+                                               scrollbar_button_hover_color=T.LINE_STRONG)
+                frame.pack(fill="both", expand=True, padx=(T.SPACE[5], T.SPACE[2]),
+                           pady=(T.SPACE[5], T.SPACE[2]))
+                self._scrollers[name] = frame
+            else:
+                frame = ctk.CTkFrame(holder, fg_color="transparent")
+                frame.pack(fill="both", expand=True, padx=T.SPACE[6], pady=(T.SPACE[6], T.SPACE[2]))
             builder(frame)
-            self._pages[name] = frame
+            self._pages[name] = holder
 
         bar = ctk.CTkFrame(right, fg_color="transparent", height=36)
         bar.grid(row=1, column=0, sticky="ew", padx=T.SPACE[6], pady=(0, T.SPACE[4]))
@@ -336,7 +418,10 @@ class App(ctk.CTk):
         self.status_label.pack(fill="x")
 
     def show_page(self, name: str):
+        self.current_page = name
         self._pages[name].tkraise()
+        if name == "Statistics":
+            self.stats_page.refresh()
         for n, b in self._nav.items():
             active = n == name
             b.configure(fg_color=T.SIGNAL_SOFT if active else "transparent",
@@ -384,9 +469,16 @@ class App(ctk.CTk):
             c.value.configure(font=font(T.FONT_SIZE["title"], "bold"), text_color=TEXT,
                               height=int(T.FONT_SIZE["display"] * 1.4))
 
+        # Milestone notes: plain text, shown once, no pop-up.
+        self.milestone = ctk.CTkLabel(page, text="", text_color=T.SIGNAL_INK, anchor="w",
+                                      font=font(T.FONT_SIZE["small"], "bold"))
+        self.milestone.pack(fill="x")
         self.warning = ctk.CTkLabel(page, text="", text_color=T.WARNING, anchor="w", justify="left",
                                     wraplength=560)
         self.warning.pack(fill="x")
+
+    def _build_statistics(self, page):
+        self.stats_page = stats_ui.StatisticsPage(self, page)
 
     def refresh_status(self):
         st = self.ctrl.status()
@@ -403,8 +495,15 @@ class App(ctk.CTk):
         self.stat_count.value.configure(text=f"{st['blocked_count']:,}",
                                         text_color=T.SIGNAL if on else MUTED)
         self.stat_update.value.configure(text=relative_time(st["last_update"]))
-        path = st["hosts_path"]
-        self.stat_hosts.value.configure(text=path if len(path) <= 16 else "…" + path[-15:])
+        if st["method"] == "dns":
+            self.stat_hosts.value.configure(text="DNS filter" if st["dns_ok"] else "Not answering")
+            self.stat_hosts.caption.configure(text="blocks + counts lookups")
+            self.stat_count.caption.configure(text="domains blocked")
+        else:
+            path = st["hosts_path"]
+            self.stat_hosts.value.configure(text=path if len(path) <= 16 else "…" + path[-15:])
+            self.stat_hosts.caption.configure(text="managed section")
+            self.stat_count.caption.configure(text="domains in the hosts file")
         self.warning.configure(text=st["error"] or "")
         if self.menubar:
             self.menubar.refresh()
@@ -531,7 +630,7 @@ class App(ctk.CTk):
 
     # -------------------------------------------------------------- settings
     def _build_settings(self, page):
-        heading(page, "Settings", "Startup, automatic updates and recovery.")
+        heading(page, "Settings", "Startup, blocking method, statistics and recovery.")
         card = Card(page)
         card.pack(fill="x")
         self.login_switch = self._setting_switch(
@@ -559,12 +658,18 @@ class App(ctk.CTk):
         self.theme_seg.set(APPEARANCE.get(self.ctrl.settings.get("theme", "system"), "System"))
         self.theme_seg.pack(side="right")
 
+        self._build_method_card(page)
+        self._build_stats_card(page)
+
         card2 = Card(page)
         card2.pack(fill="x", pady=T.SPACE[4])
         ctk.CTkLabel(card2, text="Restore original hosts file", font=font(14, "bold"),
                      text_color=TEXT, anchor="w").pack(fill="x", padx=18, pady=(14, 0))
-        ctk.CTkLabel(card2, text=f"Puts back the copy saved before MyAdBlocker's first change\n"
-                                 f"({self.P.backup_path()}) and turns protection off.",
+        backup = self.P.existing_backup() or self.P.backup_path()
+        # Only users upgrading from MyAdBlocker still have just its backup.
+        who = "MyAdBlocker's" if backup == self.P.legacy_backup_path() else "Snip's"
+        ctk.CTkLabel(card2, text=f"Puts back the copy saved before {who} first change\n"
+                                 f"({backup}) and turns protection off.",
                      text_color=MUTED, font=font(12), anchor="w", justify="left",
                      wraplength=520).pack(fill="x", padx=18)
         self.restore_btn = secondary_button(card2, "Restore original", self.restore, width=170)
@@ -578,6 +683,164 @@ class App(ctk.CTk):
         secondary_button(row, "Open settings folder",
                          lambda: self.P.open_path(self.P.data_dir()), width=170).pack(
             side="left", padx=10)
+
+    # ---- Settings → Blocking method --------------------------------------
+    METHODS = {"Hosts file": "hosts", "DNS filter": "dns"}
+
+    def _build_method_card(self, page):
+        card = Card(page)
+        card.pack(fill="x", pady=(T.SPACE[4], 0))
+        row = ctk.CTkFrame(card, fg_color="transparent")
+        row.pack(fill="x", padx=18, pady=(14, 4))
+        ctk.CTkLabel(row, text="Blocking method", font=font(14, "bold"), text_color=TEXT,
+                     anchor="w").pack(side="left")
+        self.method_seg = ctk.CTkSegmentedButton(
+            row, values=list(self.METHODS), command=self._on_method,
+            font=font(T.FONT_SIZE["small"], "bold"), height=32, corner_radius=T.RADIUS["sm"],
+            fg_color=SURFACE_2, unselected_color=SURFACE_2, unselected_hover_color=BORDER,
+            selected_color=ACCENT, selected_hover_color=ACCENT_HOVER, text_color=TEXT)
+        self.method_seg.pack(side="right")
+        self._busy_widgets.append(self.method_seg)
+        self.method_desc = ctk.CTkLabel(card, text="", font=font(12), text_color=MUTED, anchor="w",
+                                        justify="left", wraplength=560)
+        self.method_desc.pack(fill="x", padx=18, pady=(0, 14))
+        self._show_method()
+        if not self.P.supports_dns_filter:
+            self.method_seg.configure(state="disabled")
+
+    def _show_method(self):
+        method = self.ctrl.method
+        self.method_seg.set(next(k for k, v in self.METHODS.items() if v == method))
+        if method == "dns":
+            text = (f"A small DNS server on {self.P.device_name} answers lookups for blocked domains "
+                    "and counts every one, from every browser and app. It runs as a system service "
+                    "and restarts by itself. Switch back to “Hosts file” to restore your normal "
+                    "DNS settings.")
+        else:
+            text = ("Blocks through the hosts file. Only blocks made by the Chrome extension can be "
+                    "counted. Choose “DNS filter” to count every blocked lookup from every app.")
+        note = self.P.dns_prompt_note
+        self.method_desc.configure(text=text + (f" {note}" if note else ""))
+
+    def _on_method(self, label: str):
+        method = self.METHODS[label]
+        if method == self.ctrl.method and self.P.dns_filter_installed() == (method == "dns"):
+            return
+        if method == "dns":
+            ok = messagebox.askyesno(
+                "Switch to the DNS filter?",
+                f"Snip will run a small DNS server on {self.P.device_name} and point your "
+                "network's DNS settings at it, so it can count every blocked ad and tracker.\n\n"
+                "• Your original DNS settings are saved and restored when you switch back.\n"
+                "• VPN apps and “Secure DNS” in browsers can bypass it (they also bypass the hosts file).\n"
+                "• Before uninstalling Snip, switch back to “Hosts file”.\n\nContinue?",
+                parent=self)
+        else:
+            ok = messagebox.askyesno(
+                "Switch back to the hosts file?",
+                "Your original DNS settings will be restored and the DNS filter removed. "
+                "From then on only the Chrome extension's blocks are counted.\n\nContinue?", parent=self)
+        if not ok:
+            self._show_method()
+            return
+
+        def done(_):
+            self._show_method()
+            self._done("DNS filter on: every blocked lookup is counted." if method == "dns"
+                       else "Back to the hosts file; original DNS settings restored.")
+
+        def work(_progress):
+            try:
+                self.ctrl.set_blocking_method(method)
+            finally:
+                self._call_soon(self._show_method)
+
+        self.run_task("Switching blocking method…", work, on_success=done)
+
+    # ---- Settings → Statistics ---------------------------------------------
+    def _build_stats_card(self, page):
+        card = Card(page)
+        card.pack(fill="x", pady=(T.SPACE[4], 0))
+        ctk.CTkLabel(card, text="Statistics", font=font(14, "bold"), text_color=TEXT,
+                     anchor="w").pack(fill="x", padx=18, pady=(14, 0))
+        path = stats_mod.db_path(self.P.data_dir())
+        ctk.CTkLabel(card, text=f"Kept for the lifetime of the app, only on {self.P.device_name}, in\n"
+                                f"{path}\nBacked up automatically once a day (stats.backup.db). "
+                                "Kept if you uninstall, so a reinstall continues the same totals.",
+                     font=font(12), text_color=MUTED, anchor="w", justify="left",
+                     wraplength=560).pack(fill="x", padx=18)
+        row = ctk.CTkFrame(card, fg_color="transparent")
+        row.pack(fill="x", padx=18, pady=(10, 6))
+        secondary_button(row, "Export all statistics", self.export_stats, width=170).pack(side="left")
+        secondary_button(row, "Import statistics", self.import_stats, width=150).pack(side="left", padx=8)
+        secondary_button(row, "Open statistics folder",
+                         lambda: self.P.open_path(self.P.data_dir()), width=180).pack(side="left")
+        secondary_button(card, "Reset all statistics…", self.reset_stats, width=180).pack(
+            anchor="w", padx=18, pady=(4, 14))
+
+    def _need_stats(self):
+        db = self.ctrl.stats
+        if db is None:
+            messagebox.showerror("Statistics unavailable", str(self.ctrl.stats_error), parent=self)
+        return db
+
+    def export_stats(self):
+        db = self._need_stats()
+        if not db:
+            return
+        parent = filedialog.askdirectory(parent=self, title="Choose where to save the statistics")
+        if not parent:
+            return
+        from pathlib import Path
+        folder = Path(parent) / f"Snip statistics {datetime.now():%Y-%m-%d %H%M}"
+        try:
+            db.export_files(folder)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Export failed")
+            messagebox.showerror(*friendly_error(exc), parent=self)
+            return
+        self._done(f"Statistics exported to {folder}")
+        messagebox.showinfo("Statistics exported",
+                            f"Saved in:\n{folder}\n\n• daily.csv: totals per day\n"
+                            "• domains.csv: lifetime count per domain\n"
+                            "• statistics.json: everything (use this for Import)", parent=self)
+        self.P.open_path(folder)
+
+    def import_stats(self):
+        db = self._need_stats()
+        if not db:
+            return
+        name = filedialog.askopenfilename(parent=self, title="Choose statistics.json",
+                                          filetypes=[("Statistics export", "*.json")])
+        if not name:
+            return
+        try:
+            with open(name, encoding="utf-8") as f:
+                result = db.import_data(json.load(f))
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Import failed")
+            messagebox.showerror(*friendly_error(exc), parent=self)
+            return
+        msg = (f"Lifetime total: {result['before']:,} → {result['after']:,} "
+               f"(+{result['added']:,}).")
+        if not result["added"]:
+            msg += "\n\nEverything in that file was already counted, so nothing was added twice."
+        self.stats_page.refresh()
+        messagebox.showinfo("Statistics imported", msg, parent=self)
+
+    def reset_stats(self):
+        db = self._need_stats()
+        if not db:
+            return
+
+        def confirmed():
+            db.reset()
+            self.milestone_text = ""
+            self.milestone.configure(text="")
+            self.stats_page.refresh()
+            self._done("All statistics were erased.")
+
+        stats_ui.ResetDialog(self, db.lifetime(), confirmed)
 
     def _setting_switch(self, parent, title, desc, value, command):
         row = ctk.CTkFrame(parent, fg_color="transparent")
@@ -596,7 +859,7 @@ class App(ctk.CTk):
         want = bool(self.login_switch.get())
         try:
             self.ctrl.set_autostart(want)
-            self._done("MyAdBlocker will start at login." if want else "Start at login turned off.")
+            self._done("Snip will start at login." if want else "Start at login turned off.")
         except Exception as exc:  # noqa: BLE001
             log.exception("autostart change failed")
             self.login_switch.select() if not want else self.login_switch.deselect()
@@ -608,6 +871,7 @@ class App(ctk.CTk):
         self.ctrl.save_settings()
         ctk.set_appearance_mode(label)
         self.P.on_appearance_changed(self, ctk.get_appearance_mode() == "Dark")
+        self.after(50, self.stats_page.redraw)  # the chart is plain Tk: recolour it
 
     def _on_auto_toggle(self):
         self.ctrl.settings["auto_update"] = bool(self.auto_switch.get())
@@ -619,7 +883,7 @@ class App(ctk.CTk):
             return
         if not messagebox.askyesno("Restore original hosts file?",
                                    "This replaces the hosts file with the backup made before "
-                                   "MyAdBlocker's first change, and turns protection off.\n\nContinue?"):
+                                   "Snip's first change, and turns protection off.\n\nContinue?"):
             return
         self.run_task("Restoring original hosts file…", lambda p: self.ctrl.restore_original(),
                       on_success=lambda _: self._done("Original hosts file restored."))
@@ -710,10 +974,13 @@ class App(ctk.CTk):
 
     def quit_app(self):
         if self._busy and not messagebox.askyesno(
-                "Quit MyAdBlocker?", "A task is still running. Quit anyway? "
+                "Quit Snip?", "A task is still running. Quit anyway? "
                                      "(The hosts file is only replaced in one atomic step, so it "
                                      "won't be left half-written.)"):
             return
         if self.menubar:
             self.menubar.stop()
+        if self.recorder:
+            self.recorder.stop()  # saves the last few seconds
+        self.ctrl.close()
         self.destroy()

@@ -23,10 +23,10 @@ NS = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
 
 def test_paths(win, tmp_path):
     assert PureWindowsPath(win.hosts_path()) == PureWindowsPath(r"C:\Windows\System32\drivers\etc\hosts")
-    assert win.backup_path().name == "hosts.myadblocker.bak"
-    assert win.data_dir() == tmp_path / "Roaming" / "MyAdBlocker"
+    assert win.backup_path().name == "hosts.snip.bak"
+    assert win.data_dir() == tmp_path / "Roaming" / "Snip"
     assert (win.data_dir() / "settings.json").parent.exists()
-    assert win.log_dir() == tmp_path / "Local" / "MyAdBlocker" / "logs"
+    assert win.log_dir() == tmp_path / "Local" / "Snip" / "logs"
     assert win.device_name == "this PC" and win.tray_place == "system tray"
     assert win.fallback_font == "Segoe UI"
 
@@ -113,7 +113,7 @@ def test_autostart_creates_task_from_xml(win, fakes, monkeypatch):
     win.set_autostart(True)
 
     cmd, kwargs = fakes.run.calls[-1]
-    assert cmd[:4] == ["schtasks", "/Create", "/TN", "MyAdBlocker"]
+    assert cmd[:4] == ["schtasks", "/Create", "/TN", "Snip"]
     assert cmd[-1] == "/F" and "/XML" in cmd
     assert kwargs["creationflags"] == pw.CREATE_NO_WINDOW
     assert not Path(cmd[cmd.index("/XML") + 1]).exists()  # temp XML removed
@@ -128,11 +128,11 @@ def test_autostart_creates_task_from_xml(win, fakes, monkeypatch):
 
 def test_autostart_frozen_runs_exe(win, monkeypatch):
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "executable", r"C:\Program Files\MyAdBlocker\MyAdBlocker.exe")
-    assert win.launch_command() == [r"C:\Program Files\MyAdBlocker\MyAdBlocker.exe", "--background"]
+    monkeypatch.setattr(sys, "executable", r"C:\Program Files\Snip\Snip.exe")
+    assert win.launch_command() == [r"C:\Program Files\Snip\Snip.exe", "--background"]
     xml = pw.task_xml(win.launch_command(), "PC\\a&b")
     root = ET.fromstring(xml.split("?>", 1)[1])
-    assert root.find("t:Actions/t:Exec/t:Command", NS).text == r"C:\Program Files\MyAdBlocker\MyAdBlocker.exe"
+    assert root.find("t:Actions/t:Exec/t:Command", NS).text == r"C:\Program Files\Snip\Snip.exe"
     assert root.find("t:Actions/t:Exec/t:Arguments", NS).text == "--background"
     assert root.find("t:Principals/t:Principal/t:UserId", NS).text == "PC\\a&b"  # escaped OK
 
@@ -145,7 +145,7 @@ def test_autostart_source_paths_with_spaces_are_quoted(win):
 
 def test_autostart_removed_and_queried(win, fakes):
     win.set_autostart(False)
-    assert fakes.run.calls[-1][0] == ["schtasks", "/Delete", "/TN", "MyAdBlocker", "/F"]
+    assert fakes.run.calls[-1][0] == ["schtasks", "/Delete", "/TN", "Snip", "/F"]
     assert win.autostart_enabled()  # fake schtasks /Query returns 0
     fakes.run.returncodes["schtasks /Query"] = 1
     assert not win.autostart_enabled()
@@ -180,9 +180,9 @@ def test_non_admin_relaunches_with_runas(win, fakes, monkeypatch):
 def test_frozen_relaunch_uses_exe(win, fakes, monkeypatch):
     fakes.shell32.admin = False
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "executable", r"C:\Apps\MyAdBlocker.exe")
-    win.ensure_admin([r"C:\Apps\MyAdBlocker.exe", "--status"])
-    assert fakes.shell32.shellexecute[0][1:3] == (r"C:\Apps\MyAdBlocker.exe", "--status")
+    monkeypatch.setattr(sys, "executable", r"C:\Apps\Snip.exe")
+    win.ensure_admin([r"C:\Apps\Snip.exe", "--status"])
+    assert fakes.shell32.shellexecute[0][1:3] == (r"C:\Apps\Snip.exe", "--status")
 
 
 def test_uac_declined(win, fakes):

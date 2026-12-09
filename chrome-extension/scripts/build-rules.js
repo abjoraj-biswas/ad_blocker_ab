@@ -108,7 +108,7 @@ export function toRules(domains) {
 
 async function download(url) {
   console.log(`Downloading ${url} ...`);
-  const res = await fetch(url, { headers: { 'User-Agent': 'MyAdBlocker-rule-builder' } });
+  const res = await fetch(url, { headers: { 'User-Agent': 'Snip-rule-builder' } });
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   return res.text();
 }

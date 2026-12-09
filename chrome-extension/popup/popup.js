@@ -31,7 +31,7 @@ function render() {
   app.dataset.state = !enabled ? 'off' : paused ? 'paused' : 'on';
   $('powerSwitch').setAttribute('aria-checked', String(enabled));
   const status = $('statusText');
-  status.textContent = !enabled ? 'Off' : paused ? 'Paused' : 'Protected';
+  status.textContent = !enabled ? 'Protection off' : paused ? 'Paused here' : 'Protected';
   status.classList.toggle('is-on', enabled && !paused);
 
   $('hostName').textContent = host || 'No website';
@@ -81,13 +81,19 @@ async function init() {
     }
   });
 
-  const openOptions = (e) => {
+  /** Open the options page on one of its tabs, then close the popup. */
+  const openOptions = (hash) => async (e) => {
     e.preventDefault();
-    chrome.runtime.openOptionsPage();
+    try {
+      await chrome.tabs.create({ url: chrome.runtime.getURL(`options/options.html#${hash}`) });
+    } catch {
+      chrome.runtime.openOptionsPage();
+    }
     window.close();
   };
-  $('openOptions').addEventListener('click', openOptions);
-  $('optionsLink').addEventListener('click', openOptions);
+  $('statsLink').addEventListener('click', openOptions('stats'));
+  $('openOptions').addEventListener('click', openOptions('allowlist'));
+  $('optionsLink').addEventListener('click', openOptions('allowlist'));
 
   // Live-update the page counter while the popup is open.
   setInterval(() => refresh().catch(() => {}), 1500);
