@@ -4,6 +4,7 @@ statistics" dialog. Used by ui.py. All numbers come from stats.StatsDB.
 """
 from __future__ import annotations
 
+import time
 import tkinter as tk
 from datetime import datetime
 from typing import Callable
@@ -55,6 +56,17 @@ def compact(n: int) -> str:
     return str(n)
 
 
+def axis_ticks(biggest: int) -> list[int]:
+    """Round axis values from 0 to at least `biggest`: 0, 500, 1000, 1500, 2000."""
+    biggest = max(4, biggest)
+    power = 1
+    while True:
+        for step in (power, 2 * power, 5 * power):
+            if biggest <= 5 * step:
+                return list(range(0, biggest + step, step))[:-(-biggest // step) + 1]
+        power *= 10
+
+
 def bucket_label(start: datetime, bucket: str) -> str:
     if bucket == "hour":
         return f"{start:%H}:00"
@@ -73,6 +85,9 @@ def axis_label(start: datetime, bucket: str) -> str:
 # Bar chart (stacked: DNS filter + Chrome)
 # ---------------------------------------------------------------------------
 
+DNS_COLOR, CHROME_COLOR = T.SIGNAL, T.SIGNAL_TINT  # bars and legend
+
+
 class BarChart(W.Drawn):
     PAD_L, PAD_R, PAD_T, PAD_B = 40, 0, 10, 24
 
@@ -82,6 +97,7 @@ class BarChart(W.Drawn):
         self.bucket = "day"
         self.rows: list[tuple[datetime, int, int]] = []
         self._bars: list[tuple[float, float]] = []
+        self._scrolled_at = 0.0
         self._canvas.bind("<Motion>", self._motion)
         self._canvas.bind("<Leave>", lambda e: self.on_hover(""))
         self._start()
@@ -96,13 +112,14 @@ class BarChart(W.Drawn):
             return
         line, ink = self.color(T.LINE), self.color(T.INK_MUTED)
         small = self.tkfont(T.APP["font_stat_label"])
-        scale_max = max(4, max(a + b for _, a, b in self.rows))
+        ticks = axis_ticks(max(a + b for _, a, b in self.rows))
+        scale_max = ticks[-1]
         x0, x1 = self.px(self.PAD_L), w - self.px(self.PAD_R)
         y0, y1 = self.px(self.PAD_T), h - self.px(self.PAD_B)
-        for frac in (0, 0.5, 1):  # grid lines with values
-            y = round(y1 - (y1 - y0) * frac)
+        for tick in ticks:  # grid lines with values
+            y = round(y1 - (y1 - y0) * tick / scale_max)
             c.create_rectangle(x0, y, x1, y + self.px(1), fill=line, width=0)
-            c.create_text(x0 - self.px(8), y, text=compact(int(scale_max * frac)), anchor="e", fill=ink, font=small)
+            c.create_text(x0 - self.px(8), y, text=compact(tick), anchor="e", fill=ink, font=small)
         n = len(self.rows)
         slot = (x1 - x0) / n
         bar = max(2, min(self.px(44), round(slot * 0.68)))
@@ -114,7 +131,7 @@ class BarChart(W.Drawn):
             yc = round(yd - (y1 - y0) * chrome / scale_max)
             if dns + chrome and yc > y1 - 2:
                 yc = y1 - 2  # a tiny count is still visible
-            parts = [p for p in ((yd, y1, T.SIGNAL), (yc, min(yd, y1), T.SIGNAL_INK)) if p[1] > p[0]]
+            parts = [p for p in ((yd, y1, DNS_COLOR), (yc, min(yd, y1), CHROME_COLOR)) if p[1] > p[0]]
             for k, (top, bottom, pair) in enumerate(parts):
                 self._bar(c, x, top, x + bar, bottom, self.color(pair), rounded=k == len(parts) - 1)
         for i in sorted({0, n // 2, n - 1}):  # first, middle and last labels
@@ -126,7 +143,7 @@ class BarChart(W.Drawn):
     def _bar(self, c, x0, y0, x1, y1, color, rounded: bool) -> None:
         if rounded:
             width = x1 - x0
-            r = min(self.px(6), width // 2, y1 - y0)
+            r = min(self.px(6), width // 2, (y1 - y0) // 2)
             if r >= 1:
                 if fonts.SHAPES:
                     W.round_rect(c, x0, y0, x1, y0 + 2 * r, r, color)
@@ -136,7 +153,14 @@ class BarChart(W.Drawn):
         if y1 > y0:
             c.create_rectangle(x0, y0, x1, y1, fill=color, width=0)
 
+    def scrolled(self) -> None:
+        """The page moved under the pointer: no details until it stands still."""
+        self._scrolled_at = time.monotonic()
+        self.on_hover("")
+
     def _motion(self, event) -> None:
+        if time.monotonic() - self._scrolled_at < 0.15:
+            return
         for (a, b), (start, dns, chrome) in zip(self._bars, self.rows):
             if a <= event.x < b:
                 text = f"{bucket_label(start, self.bucket)}: {dns + chrome:,} blocked"
@@ -203,7 +227,7 @@ class StatisticsPage:
         self.hover.pack(fill="x", padx=20, pady=(8, 0))
         legend = ctk.CTkFrame(chart_card, fg_color="transparent")
         legend.pack(pady=(8, 20))
-        for text, color in (("DNS filter (every app)", T.SIGNAL), ("Chrome extension", T.SIGNAL_INK)):
+        for text, color in (("DNS filter (every app)", DNS_COLOR), ("Chrome extension", CHROME_COLOR)):
             key = W.Pill(legend, height=16, pad=10, size=T.FONT_SIZE["small"], gap=6)
             key.set(text, dot=color)
             key.pack(side="left")

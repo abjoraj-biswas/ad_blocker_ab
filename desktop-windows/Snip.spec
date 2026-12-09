@@ -24,7 +24,7 @@ a = Analysis(
         (os.path.join(HERE, 'assets'), 'assets'),     # tray.png
         (os.path.join(HERE, 'icon.ico'), '.'),        # window/taskbar icon
     ],
-    hiddenimports=['pystray._win32', 'tray', 'status_icon', 'stats', 'stats_ui', 'widgets', 'render', 'quick_panel',
+    hiddenimports=['pystray._win32', 'tray', 'status_icon', 'stats', 'stats_ui', 'widgets', 'render', 'scrolling', 'quick_panel',
                    'dns_filter', 'dns_service', 'native_host', 'sqlite3',
                    'legacy', 'migration'],
     hookspath=[],

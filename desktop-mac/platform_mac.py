@@ -451,6 +451,31 @@ class MacPlatform(Platform):
         return [base / b / "NativeMessagingHosts" for b in BROWSER_DIRS if (base / b).is_dir()]
 
     # ---- fonts / window / tray ---------------------------------------------
+    _scroll_monitor = None
+    _scroll_px: float | None = None
+
+    def watch_scrolling(self) -> None:
+        # Tk 8.6 turns every small trackpad movement into a whole line. The
+        # system event, seen here just before Tk gets it, has the exact pixels.
+        if self._scroll_monitor is not None:
+            return
+        try:
+            from AppKit import NSEvent, NSEventMaskScrollWheel
+
+            def seen(event):
+                if event.hasPreciseScrollingDeltas():  # trackpad, Magic Mouse
+                    self._scroll_px = (self._scroll_px or 0.0) + event.scrollingDeltaY()
+                else:
+                    self._scroll_px = None
+                return event
+            self._scroll_monitor = NSEvent.addLocalMonitorForEventsMatchingMask_handler_(NSEventMaskScrollWheel, seen)
+        except Exception:  # noqa: BLE001 (scrolling still works, in coarser steps)
+            log.warning("Exact trackpad scrolling is unavailable", exc_info=True)
+
+    def scrolled_pixels(self) -> float | None:
+        px, self._scroll_px = self._scroll_px, None
+        return px
+
     def register_font(self, path: str) -> bool:
         """Register a .ttf for this process only with CoreText (no extra deps)."""
         try:

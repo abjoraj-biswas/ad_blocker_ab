@@ -29,6 +29,7 @@ import customtkinter as ctk
 
 import blocklists
 import fonts
+import scrolling
 import stats as stats_mod
 import stats_ui
 import theme as T
@@ -154,6 +155,7 @@ class App(ctk.CTk):
         fonts.load()  # must happen before the Tk root exists
         super().__init__(fg_color=T.BG)
         fonts.verify(self)
+        scrolling.install(self)
         W.reset_cache()
         self.P = platform_base.current()
         self.ctrl = controller
@@ -329,6 +331,7 @@ class App(ctk.CTk):
             builder(frame)
             self._pages[name] = holder
         self._scrollers["Dashboard"].on_scroll = self.power.follow
+        self._scrollers["Statistics"].on_scroll = self.stats_page.chart.scrolled
 
         # Progress and messages. Takes no space while there is nothing to say.
         self._bar = ctk.CTkFrame(right, fg_color="transparent")

@@ -28,6 +28,7 @@ from PIL import ImageTk
 import fonts
 import platform_base
 import render
+import scrolling
 import theme as T
 
 A = T.APP
@@ -660,6 +661,9 @@ class ThinScrollbar(Drawn):
 class ScrollPage(ctk.CTkScrollableFrame):
     """A scrolling page with the thin scrollbar in its right margin."""
 
+    def _mouse_wheel_all(self, event):
+        """CustomTkinter's own wheel handling is off: see scrolling.py."""
+
     def __init__(self, master, pad_left: int, pad_right: int):
         super().__init__(master, fg_color=T.BG, corner_radius=0, width=100, height=100)
         self._scrollbar.grid_forget()
@@ -669,6 +673,7 @@ class ScrollPage(ctk.CTkScrollableFrame):
         self._parent_canvas.grid(row=1, column=0, sticky="nsew", pady=0,
                                  padx=(self._apply_widget_scaling(pad_left), self._apply_widget_scaling(pad_right)))
         self.thin.place(relx=1.0, rely=0.0, relheight=1.0, x=-4, anchor="ne")
+        scrolling.scrolls(self._parent_frame, self._parent_canvas)
 
     def _scrolled(self, lo, hi):
         self.thin.set(lo, hi)
