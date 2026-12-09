@@ -482,3 +482,12 @@ def test_imported_milestones_are_not_announced(db, tmp_path, clock):
     db.import_data(other.export_data())
     assert db.pending_milestone() is None
     other.close()
+
+
+def test_blocked_today_counts_only_today(db, clock):
+    assert db.blocked_today() == 0
+    clock.t = T0 - timedelta(days=1)
+    db.record(dns={"a.com": 50})
+    clock.t = T0
+    db.record(dns={"a.com": 3}, chrome={"b.com": 4})
+    assert db.blocked_today() == 7

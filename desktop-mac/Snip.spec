@@ -19,7 +19,7 @@ a = Analysis(
         (os.path.join(HERE, 'assets'), 'assets'),     # menubar.png
     ],
     # Imported at runtime only: the pystray backend and the menu bar module.
-    hiddenimports=['pystray._darwin', 'menubar', 'status_icon', 'stats', 'stats_ui', 'legacy', 'migration',
+    hiddenimports=['pystray._darwin', 'menubar', 'status_icon', 'stats', 'stats_ui', 'widgets', 'render', 'quick_panel', 'legacy', 'migration',
                    'dns_filter', 'dns_service', 'native_host', 'sqlite3'],
     hookspath=[],
     hooksconfig={},
@@ -65,8 +65,8 @@ app = BUNDLE(
     info_plist={
         'CFBundleName': 'Snip',
         'CFBundleDisplayName': 'Snip',
-        'CFBundleShortVersionString': '1.1.0',
-        'CFBundleVersion': '1.1.0',
+        'CFBundleShortVersionString': '1.3.0',
+        'CFBundleVersion': '1.3.0',
         'NSHumanReadableCopyright': 'Snip: cut out ads and trackers.',
         'NSHighResolutionCapable': True,
     },

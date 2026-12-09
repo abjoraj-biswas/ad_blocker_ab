@@ -24,7 +24,7 @@
 ; that folder yourself to remove them (see the README).
 
 #define AppName "Snip"
-#define AppVersion "1.1.0"
+#define AppVersion "1.3.0"
 #define AppExe "Snip.exe"
 #define HostExe "SnipHost.exe"
 #define OldName "MyAdBlocker"

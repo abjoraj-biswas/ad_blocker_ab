@@ -2,10 +2,11 @@
  * Options page: allowlist, custom block domains, import/export, stats.
  * All changes go through the background worker so rules stay in sync.
  */
-'use strict';
+import { fitNumbers, watchNumbers } from '../lib/fit.js';
+import { setHistory, wireChart } from './chart.js';
+import { cleanHistory, formatCount, formatDate, KEEP_DAYS, localDay } from '../lib/stats.js';
 
 const $ = (id) => document.getElementById(id);
-const fmt = new Intl.NumberFormat();
 
 async function send(type, payload = {}) {
   const res = await chrome.runtime.sendMessage({ type, ...payload });
@@ -15,66 +16,108 @@ async function send(type, payload = {}) {
 
 let toastTimer = null;
 function toast(text, isError = false) {
-  const el = $('toast');
-  el.textContent = text;
-  el.classList.toggle('error', isError);
-  el.classList.add('show');
+  const box = $('toast');
+  box.textContent = text;
+  box.classList.toggle('error', isError);
+  box.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => box.classList.remove('show'), 2600);
 }
 
-/** Render one domain list (allowlist or customBlock). */
-function renderList(key, domains) {
+const LISTS = {
+  allowlist: { remove: 'removeAllow', add: 'addAllow', dated: 'Paused since', empty: 'No paused sites yet' },
+  customBlock: { remove: 'removeCustom', add: 'addCustom', dated: 'Added', empty: 'No custom rules yet' }
+};
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text !== undefined) node.textContent = text; // textContent: never inject HTML
+  return node;
+}
+
+/** Render one domain list (allowlist or customBlock), newest first. */
+function renderList(key, domains, dates) {
+  const count = $(`${key}Count`);
+  count.textContent = formatCount(domains.length);
+  count.hidden = !domains.length;
+
   const ul = $(`${key}Items`);
-  ul.replaceChildren();
-  if (!domains.length) {
-    const li = document.createElement('li');
-    li.className = 'empty';
-    li.textContent = key === 'allowlist' ? 'No paused sites yet' : 'No custom rules yet';
-    ul.append(li);
-    return;
-  }
-  for (const domain of domains) {
-    const li = document.createElement('li');
-    const name = document.createElement('span');
-    name.textContent = domain; // textContent: never inject HTML
-    const btn = document.createElement('button');
-    btn.className = 'btn ghost remove';
+  const content = JSON.stringify([domains, dates]);
+  if (ul.dataset.content === content) return; // unchanged: keep the keyboard focus
+  ul.dataset.content = content;
+
+  // Domains without a date (added before v1.1.3) come last, A to Z.
+  const sorted = [...domains].sort((a, b) =>
+    (dates[b] || '').localeCompare(dates[a] || '') || a.localeCompare(b));
+  ul.replaceChildren(...sorted.map((domain) => {
+    const li = el('li', '');
+    const letter = el('span', 'letter', domain[0]);
+    letter.setAttribute('aria-hidden', 'true');
+    const info = el('div', 'domain');
+    info.append(el('div', 'domain-name', domain));
+    const date = formatDate(dates[domain]);
+    if (date) info.append(el('div', 'domain-date', `${LISTS[key].dated} ${date}`));
+    const btn = el('button', 'btn ghost remove', 'Remove');
     btn.type = 'button';
     btn.setAttribute('aria-label', `Remove ${domain}`);
-    btn.textContent = 'Remove';
-    btn.addEventListener('click', async () => {
-      try {
-        await send(key === 'allowlist' ? 'removeAllow' : 'removeCustom', { domain });
-        await load();
-        toast(`Removed ${domain}`);
-      } catch (err) {
-        toast(err.message, true);
-      }
-    });
-    li.append(name, btn);
-    ul.append(li);
+    btn.addEventListener('click', () => removeDomain(key, domain, btn));
+    li.append(letter, info, btn);
+    return li;
+  }));
+  if (!domains.length) ul.append(el('li', 'empty', LISTS[key].empty));
+}
+
+async function removeDomain(key, domain, btn) {
+  const index = [...$(`${key}Items`).querySelectorAll('.remove')].indexOf(btn);
+  try {
+    await send(LISTS[key].remove, { domain });
+    await load();
+    // Keep the keyboard focus in the list: the next row, or the input if it's empty.
+    const left = $(`${key}Items`).querySelectorAll('.remove');
+    (left[Math.min(index, left.length - 1)] || document.querySelector(`form[data-list="${key}"] input`)).focus();
+    toast(`Removed ${domain}`);
+  } catch (err) {
+    toast(err.message, true);
   }
 }
 
 async function load() {
   const s = await send('getSettings');
-  renderList('allowlist', s.allowlist);
-  renderList('customBlock', s.customBlock);
-  $('totalCount').textContent = fmt.format(s.totalBlocked);
+  // Anything may be missing: after an update Chrome shows this new page while
+  // the old background worker keeps running until the extension is reloaded.
+  renderList('allowlist', s.allowlist || [], s.allowlistDates || {});
+  renderList('customBlock', s.customBlock || [], s.customBlockDates || {});
+
+  $('totalCount').textContent = formatCount(s.totalBlocked);
+  const since = formatDate(s.firstUse, true);
+  $('sinceText').textContent = since && ` since ${since}`;
+  $('pageCount').textContent = formatCount(s.pageBlocked);
+  $('pageHost').textContent = s.pageHost || '';
+  $('pageHost').title = s.pageHost || '';
+  $('todayCount').textContent = formatCount(s.blockedToday);
+  $('youtubeCount').textContent = formatCount(s.youtubeBlocked);
+  fitNumbers();
+
+  $('protection').dataset.state = s.enabled ? 'on' : 'off';
   $('powerSwitch').setAttribute('aria-checked', String(s.enabled));
+  $('powerStatus').textContent = s.enabled ? 'Protected' : 'Protection off';
+  $('powerHint').textContent = s.enabled ? 'Click to turn off' : 'Click to turn on';
+
+  const h = await send('getHistory', { days: KEEP_DAYS }).catch(() => null);
+  $('reloadNote').hidden = !!h; // only an old background worker doesn't know getHistory
+  setHistory({ history: cleanHistory(h?.history), today: h?.today || localDay() });
 }
 
 function wireAddForms() {
-  document.querySelectorAll('form.add-row').forEach((form) => {
+  document.querySelectorAll('form.add-bar').forEach((form) => {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const input = form.querySelector('input');
       const value = input.value.trim();
       if (!value) return;
-      const type = form.dataset.list === 'allowlist' ? 'addAllow' : 'addCustom';
       try {
-        const domain = await send(type, { domain: value });
+        const domain = await send(LISTS[form.dataset.list].add, { domain: value });
         input.value = '';
         await load();
         toast(`Added ${domain}`);
@@ -102,6 +145,7 @@ function wireImportExport() {
     }
   });
 
+  $('importBtn').addEventListener('click', () => $('importFile').click());
   $('importFile').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     e.target.value = ''; // allow importing the same file twice
@@ -120,7 +164,7 @@ function wireImportExport() {
 
 function wireMisc() {
   $('resetStats').addEventListener('click', async () => {
-    if (!confirm('Reset the all-time blocked counter to 0?')) return;
+    if (!confirm('Reset all blocked counters to 0 and clear the chart history? This can\'t be undone.')) return;
     try {
       await send('resetStats');
       await load();
@@ -159,12 +203,11 @@ function showTab(key) {
     const on = k === key;
     const tab = $(`tab-${k}`);
     tab.setAttribute('aria-selected', String(on));
-    tab.classList.toggle('active', on);
     tab.tabIndex = on ? 0 : -1;
     $(`panel-${k}`).hidden = !on;
     document.querySelector(`.page-head [data-desc="${k}"]`).hidden = !on;
   }
-  const name = $(`tab-${key}`).textContent.trim();
+  const name = $(`tab-${key}`).querySelector('.tab-name').textContent;
   $('pageTitle').textContent = name;
   document.title = `Snip · ${name}`;
 }
@@ -196,8 +239,14 @@ function wireTabs() {
   showTab(tabFromHash());
 }
 
+watchNumbers('.total-num', '.stats-row .stat-num');
+wireChart();
 wireTabs();
 wireAddForms();
 wireImportExport();
 wireMisc();
 load().catch((err) => toast(err.message, true));
+// Coming back to this tab: show what changed meanwhile (counters, popup changes).
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) load().catch(() => {});
+});

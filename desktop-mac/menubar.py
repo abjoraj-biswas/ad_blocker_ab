@@ -15,3 +15,11 @@ class MenuBar(StatusIcon):
     def start(self) -> None:
         self.icon.run_detached(setup=lambda icon: None)
         self.icon.visible = True
+
+    def button_frame(self) -> tuple[float, float, float, float] | None:
+        """(x, y, width, height) of the icon on screen, in Cocoa coordinates."""
+        try:
+            f = self.icon._status_item.button().window().frame()
+            return f.origin.x, f.origin.y, f.size.width, f.size.height
+        except Exception:  # noqa: BLE001 (the panel then opens at the top right)
+            return None

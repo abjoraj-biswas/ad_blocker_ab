@@ -12,7 +12,7 @@ platform_windows.py: Windows implementation of platform_base.Platform.
 * Start with Windows: a Task Scheduler task "Snip" that runs at logon
   with highest privileges, so there's no UAC prompt at every boot.
 * Settings: %APPDATA%\\Snip   Logs: %LOCALAPPDATA%\\Snip\\logs
-* Fonts: DM Sans loaded for this process only (AddFontResourceExW, FR_PRIVATE).
+* Fonts: the bundled fonts are loaded for this process only (AddFontResourceExW, FR_PRIVATE).
 * Dark title bar (DwmSetWindowAttribute) and per-monitor DPI awareness.
 * DNS filter (optional): a scheduled task "Snip DNS" runs the filter
   as SYSTEM at boot (restarted if it stops) on 127.0.0.1/::1:53, and each
@@ -69,6 +69,9 @@ SW_RESTORE = 9
 SW_SHOWNORMAL = 1
 DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 DWMWA_USE_IMMERSIVE_DARK_MODE_OLD = 19  # Windows 10 before build 18985
+DWMWA_WINDOW_CORNER_PREFERENCE = 33     # Windows 11
+DWMWCP_ROUND = 2
+SPI_GETWORKAREA = 0x0030
 PROCESS_PER_MONITOR_DPI_AWARE = 2
 
 DEFENDER_HELP = (
@@ -211,6 +214,7 @@ class WindowsPlatform(Platform):
     update_hint = "Download fresh lists every 7 days and apply them automatically."
     cancelled_message = "The administrator prompt was cancelled. Nothing was changed."
     fallback_font = "Segoe UI"
+    fallback_display_font = "Segoe UI Semibold"
     mono_font = "Consolas"
 
     def __init__(self, app_dir: Path | str | None = HERE, windll=None, run=None,
@@ -613,6 +617,29 @@ class WindowsPlatform(Platform):
                     break
         except Exception:  # noqa: BLE001 (cosmetic)
             log.debug("Could not set the title bar colour", exc_info=True)
+
+    # ---- quick panel ---------------------------------------------------------
+    def style_panel(self, win):
+        super().style_panel(win)
+        try:  # Windows 11 rounds the window itself; Windows 10 keeps square corners
+            win.update_idletasks()
+            value = ctypes.c_int(DWMWCP_ROUND)
+            self.windll.dwmapi.DwmSetWindowAttribute(self._hwnd(win), DWMWA_WINDOW_CORNER_PREFERENCE,
+                                                     ctypes.byref(value), ctypes.sizeof(value))
+        except Exception:  # noqa: BLE001 (cosmetic)
+            log.debug("Could not round the quick panel", exc_info=True)
+        return None
+
+    def panel_position(self, app, width: int, height: int) -> tuple[int, int]:
+        """Bottom right, just above the taskbar."""
+        right, bottom = app.winfo_screenwidth(), app.winfo_screenheight() - 48
+        try:
+            area = (ctypes.c_long * 4)()  # RECT: left, top, right, bottom without the taskbar
+            if self.windll.user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(area), 0):
+                right, bottom = area[2], area[3]
+        except Exception:  # noqa: BLE001
+            log.debug("Could not read the work area", exc_info=True)
+        return right - width - 12, bottom - height - 12
 
     def create_tray(self, **callbacks):
         from tray import Tray

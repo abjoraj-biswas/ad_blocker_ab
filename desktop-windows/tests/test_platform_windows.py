@@ -12,6 +12,7 @@ import pytest
 import hosts_manager as hm
 import platform_base
 import platform_windows as pw
+import theme
 from conftest import ORIGINAL
 
 NS = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
@@ -28,7 +29,7 @@ def test_paths(win, tmp_path):
     assert (win.data_dir() / "settings.json").parent.exists()
     assert win.log_dir() == tmp_path / "Local" / "Snip" / "logs"
     assert win.device_name == "this PC" and win.tray_place == "system tray"
-    assert win.fallback_font == "Segoe UI"
+    assert win.fallback_font == "Segoe UI" and win.fallback_display_font == "Segoe UI Semibold"
 
 
 def test_hosts_path_falls_back_without_systemroot(win, monkeypatch):
@@ -40,7 +41,7 @@ def test_hosts_path_falls_back_without_systemroot(win, monkeypatch):
 def test_resources_found_in_windows_and_shared_folders(win):
     assert win.resource_path("assets/tray.png").exists()
     assert win.resource_path("icon.ico").exists()
-    assert win.resource_path("assets/fonts/DMSans-Regular.ttf").exists()
+    assert win.resource_path("assets/fonts/" + theme.FONT_FILES["body"][400]).exists()
 
 
 # ---------------------------------------------------------------------------
@@ -208,17 +209,27 @@ def test_single_instance_mutex(fakes):
 
 
 def test_font_registered_privately(win, fakes):
-    assert win.register_font(r"C:\x\DMSans-Regular.ttf")
-    assert fakes.gdi32.fonts == [(r"C:\x\DMSans-Regular.ttf", pw.FR_PRIVATE)]
+    assert win.register_font(r"C:\x\font.ttf")
+    assert fakes.gdi32.fonts == [(r"C:\x\font.ttf", pw.FR_PRIVATE)]
     assert pw.FR_PRIVATE == 0x10
 
 
 def test_fonts_load_falls_back_to_segoe(win, fakes):
     import fonts
     fakes.gdi32.AddFontResourceExW = lambda *a: 0
-    assert fonts.load() == "Segoe UI"
+    fonts.load()
+    assert fonts.face("display", 600) == ("Segoe UI Semibold", "normal")
+    assert fonts.face("body", 400) == ("Segoe UI", "normal")
+    assert fonts.face("body", 700) == ("Segoe UI", "bold")
+    # One role can fall back without the other.
+    fakes.gdi32.AddFontResourceExW = lambda path, *a: int(theme.FONT_BODY in path)
+    fonts.load()
+    assert fonts.face("display", 600)[0] == "Segoe UI Semibold"
+    assert fonts.face("body", 500) == (f"{theme.FONT_BODY} Medium", "normal")
     fakes.gdi32.AddFontResourceExW = lambda *a: 1
-    assert fonts.load() == "DM Sans"
+    fonts.load()
+    assert fonts.face("display", 600) == (f"{theme.FONT_DISPLAY} SemiBold", "normal")
+    assert fonts.face("display", 700) == (theme.FONT_DISPLAY, "bold")
 
 
 def test_dpi_awareness(win, fakes):
@@ -287,3 +298,22 @@ def test_texts_say_pc_not_mac(win):
     for text in (win.device_name, win.autostart_title, win.autostart_description,
                  win.update_hint, win.cancelled_message):
         assert "Mac" not in text and "password" not in text.lower()
+
+
+# ---------------------------------------------------------------------------
+# Quick panel
+# ---------------------------------------------------------------------------
+
+def test_quick_panel_opens_above_the_taskbar():
+    import types
+
+    def work_area(action, _n, area, _flags):
+        assert action == pw.SPI_GETWORKAREA
+        area._obj[:] = [0, 0, 1920, 1032]
+        return 1
+    p = pw.WindowsPlatform(windll=types.SimpleNamespace(
+        user32=types.SimpleNamespace(SystemParametersInfoW=work_area)))
+    app = types.SimpleNamespace(winfo_screenwidth=lambda: 1920, winfo_screenheight=lambda: 1080)
+    assert p.panel_position(app, 320, 431) == (1920 - 320 - 12, 1032 - 431 - 12)
+    broken = pw.WindowsPlatform(windll=types.SimpleNamespace())
+    assert broken.panel_position(app, 320, 431) == (1588, 1080 - 48 - 431 - 12)

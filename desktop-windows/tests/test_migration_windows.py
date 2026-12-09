@@ -86,7 +86,7 @@ def test_old_backup_adopted_on_first_write(win, sandbox, fakes):
 def test_installer_upgrades_the_old_install():
     iss = (ROOT / "installer" / "Snip.iss").read_text()
     assert "AppId={{6B3E1C52-7D0A-4C8E-9A51-2F4B8D7E1A90}" in iss  # same as MyAdBlocker 1.0
-    assert '#define AppVersion "1.1.0"' in iss and "OutputBaseFilename=Snip-Setup" in iss
+    assert '#define AppVersion "1.3.0"' in iss and "OutputBaseFilename=Snip-Setup" in iss
     install_delete = iss.split("[InstallDelete]", 1)[1].split("\n[", 1)[0]
     for old in ('{autopf}\\{#OldName}', '{autoprograms}\\{#OldName}', '{autodesktop}\\{#OldName}.lnk'):
         assert old in install_delete
@@ -99,3 +99,10 @@ def test_installer_upgrades_the_old_install():
 def test_names():
     assert (pw.TASK_NAME, pw.DNS_TASK_NAME, pw.HOST_EXE) == ("Snip", "Snip DNS", "SnipHost.exe")
     assert pw.MUTEX_NAME == "Local\\Snip.SingleInstance" and pw.APP_USER_MODEL_ID == "Snip.App"
+
+
+# ---- v1.2: quick panel ------------------------------------------------------
+
+def test_left_click_on_the_tray_icon_opens_the_quick_panel():
+    import tray
+    assert tray.Tray.DEFAULT == "panel"

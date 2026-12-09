@@ -15,6 +15,7 @@ import sys
 import pytest
 
 import platform_base
+import theme
 import platform_mac
 from conftest import ORIGINAL
 
@@ -166,8 +167,10 @@ def test_launch_agent_written_and_removed(mac):
 # Fonts and errors
 # ---------------------------------------------------------------------------
 
-def test_register_bundled_font(mac):
-    assert mac.register_font(str(mac.resource_path("assets/fonts/DMSans-Regular.ttf")))
+def test_register_bundled_fonts(mac):
+    for files in theme.FONT_FILES.values():
+        for name in files.values():
+            assert mac.register_font(str(mac.resource_path(f"assets/fonts/{name}")))
 
 
 def test_friendly_permission_error_mentions_hosts(mac):

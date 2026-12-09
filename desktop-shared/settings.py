@@ -16,6 +16,7 @@ DEFAULTS: dict = {
     "protection_enabled": False,
     # Which public blocklists to use (ids from blocklists.SOURCES).
     "sources": {"stevenblack": True, "adguard": False, "oisd_small": False},
+    "source_counts": {},  # domains per list at its last download
     "custom_block": [],  # extra domains to block
     "allowlist": [],  # domains that must never be blocked (wins over everything)
     "start_at_login": False,

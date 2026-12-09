@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Snip · Settings</title>
+  <link rel="icon" href="../icons/icon32.png">
   <link rel="stylesheet" href="../styles/tokens.css">
   <link rel="stylesheet" href="../styles/components.css">
   <link rel="stylesheet" href="options.css">
@@ -12,90 +14,171 @@
     <aside class="sidebar">
       <div class="brand">
         <img src="../icons/logo-mark.svg" alt="" width="28" height="28">
-        <span class="name">Snip</span>
+        <span class="wordmark">Snip</span>
       </div>
 
       <nav aria-label="Sections" role="tablist" aria-orientation="vertical">
-        <a href="#allowlist" id="tab-allowlist" role="tab" aria-controls="panel-allowlist" aria-selected="true" tabindex="0" class="active">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
-          Allowlist
+        <a href="#allowlist" id="tab-allowlist" role="tab" aria-controls="panel-allowlist" aria-selected="true" tabindex="0">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+          <span class="tab-name">Allowlist</span>
+          <span class="count" id="allowlistCount" hidden></span>
         </a>
         <a href="#custom" id="tab-custom" role="tab" aria-controls="panel-custom" aria-selected="false" tabindex="-1">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/></svg>
-          Custom rules
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/></svg>
+          <span class="tab-name">Custom rules</span>
+          <span class="count" id="customBlockCount" hidden></span>
         </a>
         <a href="#stats" id="tab-stats" role="tab" aria-controls="panel-stats" aria-selected="false" tabindex="-1">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>
-          Stats
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19v-6M12 19V5M18 19v-9"/></svg>
+          <span class="tab-name">Stats</span>
         </a>
         <a href="#backup" id="tab-backup" role="tab" aria-controls="panel-backup" aria-selected="false" tabindex="-1">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/></svg>
-          Backup
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/></svg>
+          <span class="tab-name">Backup</span>
         </a>
       </nav>
 
-      <div class="power-row card">
-        <div>
-          <span class="t-label">Protection</span>
-        </div>
-        <button class="switch" id="powerSwitch" role="switch" aria-checked="true" aria-label="Protection">
-          <span class="knob"></span>
+      <div class="protection card" id="protection" data-state="loading">
+        <button class="power power-mini" id="powerSwitch" type="button" role="switch" aria-checked="true"
+                aria-label="Protection" aria-describedby="powerHint">
+          <span class="halo halo-outer" aria-hidden="true"></span>
+          <span class="disc" aria-hidden="true">
+            <svg class="mark" viewBox="180 180 664 664">
+              <defs>
+                <clipPath id="markUR"><polygon points="-512,-562.9116882454314 1536,1485.0883117545686 1536,-1000"/></clipPath>
+                <clipPath id="markLL"><polygon points="-512,-461.08831175456856 1536,1586.9116882454314 -1000,2000"/></clipPath>
+              </defs>
+              <g fill="currentColor">
+                <g transform="translate(20,20)"><circle cx="512" cy="512" r="300" clip-path="url(#markUR)"/></g>
+                <g transform="translate(-20,-20)"><circle cx="512" cy="512" r="300" clip-path="url(#markLL)"/></g>
+              </g>
+            </svg>
+          </span>
         </button>
+        <strong class="title" id="powerStatus">Protected</strong>
+        <span class="power-hint" id="powerHint">Click to turn off</span>
       </div>
     </aside>
 
     <main class="content">
       <header class="page-head">
-        <h1 class="t-title" id="pageTitle">Allowlist</h1>
-        <p class="muted" data-desc="allowlist">Sites where blocking is paused. Subdomains are included, so
-          <code>example.com</code> also covers <code>shop.example.com</code>.</p>
-        <p class="muted" data-desc="custom" hidden>Extra domains to block everywhere, on top of the built-in list.</p>
-        <p class="muted" data-desc="stats" hidden>How many ads and trackers this extension has blocked in Chrome.</p>
-        <p class="muted" data-desc="backup" hidden>Save your allowlist and custom rules to a file, or load them from one.</p>
+        <h1 class="title" id="pageTitle">Allowlist</h1>
+        <p data-desc="allowlist">Sites where Snip is paused. Subdomains are included.</p>
+        <p data-desc="custom" hidden>Extra domains to block everywhere, on top of the built-in list.</p>
+        <p data-desc="stats" hidden>Counted on this computer only. Nothing is sent anywhere.</p>
+        <p data-desc="backup" hidden>Save your allowlist and custom rules to a file, or load them from one.</p>
       </header>
 
-      <section id="panel-allowlist" class="panel card" role="tabpanel" aria-labelledby="tab-allowlist">
-        <h2 class="t-label">Paused sites</h2>
-        <form class="add-row" data-list="allowlist">
-          <input type="text" placeholder="example.com" aria-label="Domain to allow" autocomplete="off" spellcheck="false">
-          <button class="btn primary" type="submit">Add</button>
-        </form>
-        <ul class="domain-list" id="allowlistItems"></ul>
+      <p class="note reload-note" id="reloadNote" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/></svg>Snip was updated. To finish, open chrome://extensions and press ↻ on Snip's card.</p>
+
+      <section id="panel-allowlist" class="panel" role="tabpanel" aria-labelledby="tab-allowlist">
+        <div class="card list-card">
+          <form class="add-bar" data-list="allowlist">
+            <label class="add-field">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.5 2.5 13.5 0 16M12 4c-2.5 2.5-2.5 13.5 0 16"/></svg>
+              <input type="text" placeholder="example.com" aria-label="Domain to allow" autocomplete="off" spellcheck="false">
+            </label>
+            <button class="btn primary" type="submit"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add site</button>
+          </form>
+          <ul class="domain-list" id="allowlistItems"></ul>
+        </div>
+        <p class="note"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/></svg>Tip: you can also pause a site from the Snip popup.</p>
       </section>
 
-      <section id="panel-custom" class="panel card" role="tabpanel" aria-labelledby="tab-custom" hidden>
-        <h2 class="t-label">Blocked domains</h2>
-        <form class="add-row" data-list="customBlock">
-          <input type="text" placeholder="tracker.example.net" aria-label="Domain to block" autocomplete="off" spellcheck="false">
-          <button class="btn primary" type="submit">Block</button>
-        </form>
-        <ul class="domain-list" id="customBlockItems"></ul>
+      <section id="panel-custom" class="panel" role="tabpanel" aria-labelledby="tab-custom" hidden>
+        <div class="card list-card">
+          <form class="add-bar" data-list="customBlock">
+            <label class="add-field">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/></svg>
+              <input type="text" placeholder="tracker.example.net" aria-label="Domain to block" autocomplete="off" spellcheck="false">
+            </label>
+            <button class="btn primary" type="submit"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Block</button>
+          </form>
+          <ul class="domain-list neutral" id="customBlockItems"></ul>
+        </div>
       </section>
 
-      <section id="panel-stats" class="panel card" role="tabpanel" aria-labelledby="tab-stats" hidden>
-        <h2 class="t-label">All time</h2>
-        <div class="stat-row">
-          <div class="stat-inline">
-            <span class="num" id="totalCount">0</span>
-            <span class="muted">ads and trackers blocked all time</span>
+      <section id="panel-stats" class="panel" role="tabpanel" aria-labelledby="tab-stats" hidden>
+        <div class="card total">
+          <span class="stat-label">All time</span>
+          <span class="total-num title" id="totalCount">0</span>
+          <span class="total-text">ads and trackers blocked<span id="sinceText"></span></span>
+        </div>
+        <div class="card chart-card">
+          <div class="chart-head">
+            <h2>Blocked over time</h2>
+            <div class="segmented" id="chartPeriod" role="group" aria-label="Period">
+              <button type="button" data-period="7" aria-pressed="true">7 days</button>
+              <button type="button" data-period="30" aria-pressed="false">30 days</button>
+              <button type="button" data-period="12" aria-pressed="false">12 months</button>
+            </div>
           </div>
-          <button class="btn danger" id="resetStats" type="button">Reset stats</button>
+          <div id="chartBody" hidden>
+            <div class="chart-info">
+              <p><strong class="title" id="periodTotal">–</strong> total</p>
+              <p><strong class="title" id="periodAverage">–</strong> daily average</p>
+              <p class="legend"><span class="key all">All ads and trackers</span><span class="key youtube">YouTube ads</span></p>
+            </div>
+            <div class="chart" id="chart">
+              <div id="chartSvg"></div>
+              <div class="chart-tip" id="chartTip" aria-hidden="true" hidden>
+                <div class="tip-date" id="tipDate"></div>
+                <div class="tip-row"><span class="key all">Total</span><b id="tipTotal"></b></div>
+                <div class="tip-row"><span class="key youtube">YouTube</span><b id="tipYouTube"></b></div>
+              </div>
+            </div>
+            <div class="sr-only">
+              <table>
+                <caption id="chartTableCaption"></caption>
+                <thead><tr><th scope="col">Date</th><th scope="col">All ads and trackers</th><th scope="col">YouTube ads</th></tr></thead>
+                <tbody id="chartRows"></tbody>
+              </table>
+            </div>
+          </div>
+          <p class="empty-state" id="chartEmpty" hidden>Your chart starts filling up as Snip blocks ads.</p>
         </div>
+        <div class="card split stats-row">
+          <div class="split-part">
+            <span class="stat-num" id="pageCount">–</span>
+            <span class="stat-label">This page</span>
+            <span class="page-host" id="pageHost"></span>
+          </div>
+          <span class="divider" aria-hidden="true"></span>
+          <div class="split-part">
+            <span class="stat-num" id="todayCount">0</span>
+            <span class="stat-label">Today</span>
+          </div>
+          <span class="divider" aria-hidden="true"></span>
+          <div class="split-part">
+            <span class="stat-num" id="youtubeCount">0</span>
+            <span class="stat-label">YouTube ads</span>
+          </div>
+        </div>
+        <button class="btn reset" id="resetStats" type="button">Reset stats</button>
       </section>
 
-      <section id="panel-backup" class="panel card" role="tabpanel" aria-labelledby="tab-backup" hidden>
-        <h2 class="t-label">Settings file</h2>
-        <p class="desc">Changes apply right away in every tab. The file holds your allowlist and custom rules.</p>
-        <div class="button-row">
-          <button class="btn" id="exportBtn" type="button">Export settings</button>
-          <label class="btn" for="importFile">Import settings</label>
-          <input type="file" id="importFile" accept="application/json,.json" hidden>
+      <section id="panel-backup" class="panel" role="tabpanel" aria-labelledby="tab-backup" hidden>
+        <div class="tiles">
+          <div class="card tile">
+            <span class="tile-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/></svg></span>
+            <h2>Export settings</h2>
+            <p>Download a file with your allowlist and custom rules.</p>
+            <button class="btn primary" id="exportBtn" type="button">Export</button>
+          </div>
+          <div class="card tile">
+            <span class="tile-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V9M7.5 13.5L12 9l4.5 4.5M5 4h14"/></svg></span>
+            <h2>Import settings</h2>
+            <p>Load a file you exported before. It replaces your current lists.</p>
+            <button class="btn" id="importBtn" type="button">Choose file</button>
+            <input type="file" id="importFile" accept="application/json,.json" hidden>
+          </div>
         </div>
+        <p class="note"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/></svg>Changes apply right away in every tab.</p>
       </section>
     </main>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="options.js"></script>
+  <script type="module" src="options.js"></script>
 </body>
 </html>
