@@ -2,7 +2,7 @@
 ;
 ; Build the app first (build.bat), then:
 ;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\Snip.iss
-; Output: installer\Output\Snip-Setup.exe
+; Output: installer\Output\Snip-Setup-v<version>.exe
 ;
 ; Upgrading from MyAdBlocker (Snip's name before v1.1.0):
 ;   * AppId is the SAME as MyAdBlocker's, so Windows sees one app: installing
@@ -24,7 +24,7 @@
 ; that folder yourself to remove them (see the README).
 
 #define AppName "Snip"
-#define AppVersion "1.3.1"
+#define AppVersion "1.4.0"
 #define AppURL "https://github.com/abjoraj-biswas/snip"
 #define AppExe "Snip.exe"
 #define HostExe "SnipHost.exe"
@@ -54,7 +54,7 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=Output
-OutputBaseFilename=Snip-Setup
+OutputBaseFilename=Snip-Setup-v{#AppVersion}
 SetupIconFile=..\icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
