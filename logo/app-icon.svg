@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="#EE4B2B"/>
+  
+  <defs>
+    <clipPath id="urp"><polygon points="-512,-562.9116882454314 1536,1485.0883117545686 1536,-1000"/></clipPath>
+    <clipPath id="llp"><polygon points="-512,-461.08831175456856 1536,1586.9116882454314 -1000,2000"/></clipPath>
+  </defs>
+  <g fill="#F5F0E8">
+    <g transform="translate(20,20)"><circle cx="512" cy="512" r="262" clip-path="url(#urp)"/></g>
+    <g transform="translate(-20,-20)"><circle cx="512" cy="512" r="262" clip-path="url(#llp)"/></g>
+  </g>
+</svg>

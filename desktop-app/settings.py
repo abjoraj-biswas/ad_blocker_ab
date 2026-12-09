@@ -22,6 +22,7 @@ DEFAULTS: dict = {
     "auto_update": True,  # refresh blocklists every UPDATE_INTERVAL_DAYS
     "last_update": None,  # ISO timestamp of the last successful download
     "last_blocked_count": 0,
+    "theme": "system",  # window appearance: "system", "light" or "dark"
 }
 UPDATE_INTERVAL_DAYS = 7
 

@@ -1,0 +1,235 @@
+/*
+ * components.css: shared building blocks for the popup and the options page.
+ * Every colour, size and radius comes from tokens.css (generated from
+ * design/tokens.json). Don't hard-code values here.
+ */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--c-bg);
+  color: var(--c-ink);
+  font-family: var(--font);
+  font-size: var(--fs-body);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, p { margin: 0; }
+a { color: inherit; }
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.92em;
+  background: var(--c-surface-hover);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--c-signal);
+  outline-offset: 2px;
+}
+
+/* Text styles ------------------------------------------------------------ */
+.t-display { font-size: var(--fs-display); font-weight: var(--fw-display); line-height: 1.1; letter-spacing: -0.5px; }
+.t-title   { font-size: var(--fs-title); font-weight: var(--fw-title); letter-spacing: -0.2px; }
+.t-label {
+  font-size: var(--fs-label);
+  font-weight: var(--fw-label);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  color: var(--c-ink-muted);
+}
+.t-small, .muted { font-size: var(--fs-small); color: var(--c-ink-muted); }
+
+/* Brand ------------------------------------------------------------------- */
+.brand { display: flex; align-items: center; gap: var(--s-2); }
+.brand img { display: block; }
+.brand .name { font-size: 16px; font-weight: 700; letter-spacing: -0.2px; }
+
+/* Card -------------------------------------------------------------------- */
+.card {
+  background: var(--c-surface);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
+}
+@media (prefers-color-scheme: light) {
+  .card { box-shadow: 0 1px 2px rgba(22, 19, 15, 0.04); }
+}
+
+/* Toggle switch (button[role=switch] > .knob) ------------------------------ */
+.switch {
+  position: relative;
+  flex: none;
+  width: var(--size-toggle-width);
+  height: var(--size-toggle-height);
+  padding: 0;
+  border: none;
+  border-radius: var(--r-pill);
+  background: var(--c-line-strong);
+  cursor: pointer;
+  transition: background var(--motion-fast) ease;
+}
+.switch .knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: calc(var(--size-toggle-height) - 6px);
+  height: calc(var(--size-toggle-height) - 6px);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform var(--motion-fast) ease;
+}
+.switch[aria-checked="true"] { background: var(--c-signal); }
+.switch[aria-checked="true"] .knob {
+  transform: translateX(calc(var(--size-toggle-width) - var(--size-toggle-height)));
+}
+
+/* Status pill --------------------------------------------------------------- */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  white-space: nowrap;
+  background: var(--c-surface-hover);
+  color: var(--c-ink-muted);
+}
+.pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.pill.is-on { background: var(--c-signal-soft); color: var(--c-signal-ink); }
+
+/* Stat card ------------------------------------------------------------------ */
+.stat { padding: var(--s-3) var(--s-4) var(--s-4); display: flex; flex-direction: column; gap: 2px; }
+.stat .num {
+  font-size: var(--fs-display);
+  font-weight: var(--fw-display);
+  line-height: 1.1;
+  letter-spacing: -0.5px;
+  color: var(--c-signal);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Buttons ------------------------------------------------------------------ */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  height: var(--size-control);
+  padding: 0 var(--s-4);
+  border-radius: var(--r-sm);
+  border: 1px solid var(--c-line);
+  background: var(--c-surface);
+  color: var(--c-ink);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease;
+}
+.btn:hover { background: var(--c-surface-hover); }
+.btn.primary { background: var(--c-signal-strong); border-color: transparent; color: var(--c-on-signal); }
+.btn.primary:hover { background: var(--c-signal-hover); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--c-ink-muted); padding: 0 var(--s-2); }
+.btn.ghost:hover { color: var(--c-ink); background: var(--c-surface-hover); }
+.btn.danger { color: var(--c-signal-ink); }
+.btn.block { width: 100%; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-sm);
+  color: var(--c-ink-muted);
+}
+.icon-btn:hover { background: var(--c-surface-hover); color: var(--c-ink); }
+.icon-btn svg, .btn svg { width: 18px; height: 18px; }
+
+/* Inputs --------------------------------------------------------------------- */
+input[type="text"] {
+  height: var(--size-control);
+  padding: 0 var(--s-3);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
+  color: var(--c-ink);
+  font: inherit;
+  min-width: 0;
+}
+input[type="text"]::placeholder { color: var(--c-ink-muted); opacity: 0.8; }
+input[type="text"]:focus {
+  outline: none;
+  border-color: var(--c-signal);
+  box-shadow: 0 0 0 2px var(--c-signal-soft);
+}
+
+/* Domain list rows ------------------------------------------------------------ */
+.domain-list { list-style: none; margin: 0; padding: 0; }
+.domain-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: 44px;
+  padding: 0 var(--s-1) 0 var(--s-1);
+  border-top: 1px solid var(--c-line);
+  overflow-wrap: anywhere;
+}
+.domain-list li:first-child { border-top: none; }
+
+/* Empty state ------------------------------------------------------------------ */
+.domain-list li.empty, .empty-state {
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--s-2);
+  padding: var(--s-5) 0;
+  color: var(--c-ink-muted);
+  font-size: var(--fs-small);
+  border-top: none;
+}
+.domain-list li.empty::before {
+  content: "";
+  width: 28px;
+  height: 28px;
+  background: url("../icons/logo-mark.svg") center / contain no-repeat;
+  filter: grayscale(1);
+  opacity: 0.35;
+}
+
+/* Toast ------------------------------------------------------------------------- */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: var(--s-5);
+  transform: translate(-50%, 12px);
+  padding: 10px var(--s-4);
+  border-radius: var(--r-sm);
+  background: var(--c-ink);
+  color: var(--c-bg);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) ease, transform var(--motion-fast) ease;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.error { background: var(--c-signal-strong); color: var(--c-on-signal); }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}

@@ -1,5 +1,8 @@
 """
-ui.py: the MyAdBlocker window (CustomTkinter, dark theme, red accent).
+ui.py: the MyAdBlocker window (CustomTkinter).
+
+Looks: colours, sizes and spacing come from theme.py, which is generated from
+design/tokens.json (shared with the Chrome extension). Font: DM Sans (fonts.py).
 
 Pages: Dashboard · Blocklists · Custom · Settings
 
@@ -23,22 +26,36 @@ import customtkinter as ctk
 from PIL import Image
 
 import blocklists
+import fonts
+import theme as T
 import hosts_manager
 import platform_ops
 from controller import Controller
 
 log = logging.getLogger(__name__)
 
-# --- Palette (matches the Chrome extension) ---------------------------------
-BG = "#0f1115"
-SURFACE = "#171a21"
-SURFACE_2 = "#1f232c"
-BORDER = "#2a2f3a"
-TEXT = "#e8eaef"
-MUTED = "#8b93a3"
-ACCENT = "#e5383b"
-ACCENT_HOVER = "#c62c2f"
-OK = "#2fbf71"
+# --- Colours: (light, dark) pairs from theme.py ------------------------------
+BG = T.BG
+SURFACE = T.SURFACE
+SURFACE_2 = T.SURFACE_HOVER
+BORDER = T.LINE
+TEXT = T.INK
+MUTED = T.INK_MUTED
+ACCENT = T.SIGNAL_STRONG        # buttons, checkboxes (white text passes WCAG AA)
+ACCENT_HOVER = T.SIGNAL_HOVER
+OK = T.SUCCESS
+
+APPEARANCE = {"system": "System", "light": "Light", "dark": "Dark"}
+
+
+def font(size: int = T.FONT_SIZE["body"], weight: str = "normal") -> ctk.CTkFont:
+    """DM Sans (or the fallback) at the given size."""
+    return ctk.CTkFont(family=fonts.FAMILY, size=size, weight=weight)
+
+
+def label_font() -> ctk.CTkFont:
+    return font(T.FONT_SIZE["label"], "bold")
+
 
 AUTO_UPDATE_CHECK_MS = 6 * 60 * 60 * 1000  # re-check every 6 hours
 
@@ -100,39 +117,97 @@ def relative_time(iso: str | None) -> str:
 
 class Card(ctk.CTkFrame):
     def __init__(self, master, **kw):
-        super().__init__(master, fg_color=SURFACE, corner_radius=14, border_width=1,
+        kw.setdefault("fg_color", SURFACE)
+        super().__init__(master, corner_radius=T.RADIUS["md"], border_width=1,
                          border_color=BORDER, **kw)
 
 
+def section_label(master, text: str) -> ctk.CTkLabel:
+    """Small uppercase label (the 'Label' text style)."""
+    spaced = " ".join(text.upper())  # Tk has no letter-spacing; thin spacing reads close enough
+    return ctk.CTkLabel(master, text=spaced.replace("   ", "  "), font=label_font(),
+                        text_color=MUTED, anchor="w")
+
+
 class StatCard(Card):
-    def __init__(self, master, label: str):
+    """Label on top, big number in Signal, caption below."""
+
+    def __init__(self, master, label: str, caption: str = ""):
         super().__init__(master)
-        self.value = ctk.CTkLabel(self, text="–", font=ctk.CTkFont(size=24, weight="bold"),
-                                  text_color=TEXT, anchor="w")
-        self.value.pack(fill="x", padx=16, pady=(14, 0))
-        ctk.CTkLabel(self, text=label, font=ctk.CTkFont(size=12), text_color=MUTED,
-                     anchor="w").pack(fill="x", padx=16, pady=(0, 14))
+        section_label(self, label).pack(fill="x", padx=T.SPACE[4], pady=(T.SPACE[3], 0))
+        self.value = ctk.CTkLabel(self, text="–", font=font(T.FONT_SIZE["display"], "bold"),
+                                  text_color=T.SIGNAL, anchor="w")
+        self.value.pack(fill="x", padx=T.SPACE[4])
+        self.caption = ctk.CTkLabel(self, text=caption, font=font(T.FONT_SIZE["small"]),
+                                    text_color=MUTED, anchor="w")
+        self.caption.pack(fill="x", padx=T.SPACE[4], pady=(0, T.SPACE[4]))
+
+
+class StatusPill(ctk.CTkLabel):
+    """'Protected' (Signal soft) or 'Off' (neutral)."""
+
+    def __init__(self, master):
+        super().__init__(master, text="", height=26, corner_radius=T.RADIUS["pill"],
+                         font=font(T.FONT_SIZE["small"], "bold"))
+
+    def set(self, on: bool, text: str):
+        self.configure(text=f"●  {text}", fg_color=T.SIGNAL_SOFT if on else SURFACE_2,
+                       text_color=T.SIGNAL_INK if on else MUTED)
 
 
 def heading(master, text: str, sub: str | None = None):
-    ctk.CTkLabel(master, text=text, font=ctk.CTkFont(size=22, weight="bold"),
+    ctk.CTkLabel(master, text=text, font=font(T.FONT_SIZE["title"] + 4, "bold"),
                  text_color=TEXT, anchor="w").pack(fill="x", pady=(0, 2))
     if sub:
-        ctk.CTkLabel(master, text=sub, font=ctk.CTkFont(size=13), text_color=MUTED,
-                     anchor="w", justify="left", wraplength=560).pack(fill="x", pady=(0, 16))
+        ctk.CTkLabel(master, text=sub, font=font(T.FONT_SIZE["body"]), text_color=MUTED,
+                     anchor="w", justify="left", wraplength=560).pack(fill="x", pady=(0, T.SPACE[5]))
 
 
 def primary_button(master, text, command, **kw):
     return ctk.CTkButton(master, text=text, command=command, fg_color=ACCENT,
-                         hover_color=ACCENT_HOVER, corner_radius=10, height=36,
-                         font=ctk.CTkFont(size=13, weight="bold"), **kw)
+                         hover_color=ACCENT_HOVER, text_color=T.ON_SIGNAL,
+                         corner_radius=T.RADIUS["sm"], height=T.CONTROL_HEIGHT,
+                         font=font(T.FONT_SIZE["body"], "bold"), **kw)
 
 
 def secondary_button(master, text, command, **kw):
-    return ctk.CTkButton(master, text=text, command=command, fg_color=SURFACE_2,
-                         hover_color=BORDER, border_width=1, border_color=BORDER,
-                         corner_radius=10, height=36, text_color=TEXT,
-                         font=ctk.CTkFont(size=13), **kw)
+    return ctk.CTkButton(master, text=text, command=command, fg_color=SURFACE,
+                         hover_color=SURFACE_2, border_width=1, border_color=BORDER,
+                         corner_radius=T.RADIUS["sm"], height=T.CONTROL_HEIGHT, text_color=TEXT,
+                         font=font(T.FONT_SIZE["body"]), **kw)
+
+
+class Toggle(ctk.CTkSwitch):
+    """Pill toggle: Signal when on, neutral when off, with the white knob inset
+    inside the track (like the extension's toggle), so it stays visible on
+    white cards. CustomTkinter draws the knob full-height; we shrink it after
+    each redraw."""
+
+    KNOB_SCALE = 0.74
+
+    def _draw(self, no_color_updates=False):
+        super()._draw(no_color_updates=False)
+        # The whole track takes one colour: Signal when on, neutral when off.
+        track = self._apply_appearance_mode(T.SIGNAL if self._check_state else T.LINE_STRONG)
+        for tag in ("inner_parts", "progress_parts"):
+            self._canvas.itemconfig(tag, fill=track, outline=track)
+        box = self._canvas.bbox("slider_parts")
+        if box:
+            x0, y0, x1, y1 = box
+            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+            self._canvas.scale("slider_parts", cx, cy, self.KNOB_SCALE, self.KNOB_SCALE)
+            # keep the knob's outer edge the same distance from the track end
+            shift = (x1 - x0) * (1 - self.KNOB_SCALE) / 2
+            self._canvas.move("slider_parts", -shift if self._check_state else shift, 0)
+
+
+def toggle(master, command, big: bool = False) -> ctk.CTkSwitch:
+    w, h = (T.TOGGLE_WIDTH, T.TOGGLE_HEIGHT)
+    if big:
+        w, h = int(w * 1.6), int(h * 1.6)
+    return Toggle(master, text="", command=command, switch_width=w, switch_height=h,
+                  border_width=0, progress_color=T.SIGNAL, fg_color=T.LINE_STRONG,
+                  button_color="#FFFFFF", button_hover_color="#FFFFFF")
 
 
 # ---------------------------------------------------------------------------
@@ -143,8 +218,10 @@ class App(ctk.CTk):
     PAGES = ("Dashboard", "Blocklists", "Custom", "Settings")
 
     def __init__(self, controller: Controller, start_hidden: bool = False):
-        ctk.set_appearance_mode("dark")
+        ctk.set_appearance_mode(APPEARANCE.get(controller.settings.get("theme", "system"), "System"))
+        fonts.load()  # must happen before the Tk root exists
         super().__init__(fg_color=BG)
+        fonts.verify(self)
         self.ctrl = controller
         self._queue: queue.Queue = queue.Queue()
         self._busy = False
@@ -203,25 +280,29 @@ class App(ctk.CTk):
         self.grid_rowconfigure(0, weight=1)
 
         # Sidebar ------------------------------------------------------------
-        side = ctk.CTkFrame(self, fg_color=SURFACE, corner_radius=0, width=210)
+        side = ctk.CTkFrame(self, fg_color=SURFACE, corner_radius=0, width=220)
         side.grid(row=0, column=0, sticky="nsw")
         side.grid_propagate(False)
+        # 1px divider between sidebar and content
+        ctk.CTkFrame(self, fg_color=BORDER, corner_radius=0, width=1).grid(row=0, column=0, sticky="nse")
         brand = ctk.CTkFrame(side, fg_color="transparent")
-        brand.pack(fill="x", padx=18, pady=(22, 26))
-        self._logo = ctk.CTkImage(Image.open(platform_ops.resource_path("assets/icon.png")), size=(30, 30))
+        brand.pack(fill="x", padx=20, pady=(T.SPACE[5], T.SPACE[5]))
+        self._logo = ctk.CTkImage(Image.open(platform_ops.resource_path("assets/mark.png")), size=(26, 26))
         ctk.CTkLabel(brand, image=self._logo, text="").pack(side="left")
-        ctk.CTkLabel(brand, text="MyAdBlocker", font=ctk.CTkFont(size=17, weight="bold"),
-                     text_color=TEXT).pack(side="left", padx=10)
+        ctk.CTkLabel(brand, text="MyAdBlocker", font=font(16, "bold"),
+                     text_color=TEXT).pack(side="left", padx=T.SPACE[2])
 
         self._nav = {}
         for name in self.PAGES:
-            b = ctk.CTkButton(side, text=name, anchor="w", height=38, corner_radius=10,
-                              fg_color="transparent", hover_color=SURFACE_2, text_color=MUTED,
-                              font=ctk.CTkFont(size=14), command=lambda n=name: self.show_page(n))
+            b = ctk.CTkButton(side, text=name, anchor="w", height=T.CONTROL_HEIGHT,
+                              corner_radius=T.RADIUS["sm"], fg_color="transparent",
+                              hover_color=SURFACE_2, text_color=MUTED,
+                              font=font(T.FONT_SIZE["body"], "bold"),
+                              command=lambda n=name: self.show_page(n))
             b.pack(fill="x", padx=12, pady=2)
             self._nav[name] = b
 
-        ctk.CTkLabel(side, text="v1.0 · hosts-file blocking", font=ctk.CTkFont(size=11),
+        ctk.CTkLabel(side, text="Version 1.0", font=font(T.FONT_SIZE["small"]),
                      text_color=MUTED).pack(side="bottom", pady=16)
 
         # Content area + status bar -------------------------------------------
@@ -234,15 +315,15 @@ class App(ctk.CTk):
         for name, builder in zip(self.PAGES, (self._build_dashboard, self._build_sources,
                                               self._build_custom, self._build_settings)):
             frame = ctk.CTkFrame(right, fg_color="transparent")
-            frame.grid(row=0, column=0, sticky="nsew", padx=32, pady=(28, 8))
+            frame.grid(row=0, column=0, sticky="nsew", padx=T.SPACE[6], pady=(T.SPACE[6], T.SPACE[2]))
             builder(frame)
             self._pages[name] = frame
 
         bar = ctk.CTkFrame(right, fg_color="transparent", height=36)
-        bar.grid(row=1, column=0, sticky="ew", padx=32, pady=(0, 14))
-        self.progress = ctk.CTkProgressBar(bar, progress_color=ACCENT, fg_color=SURFACE_2, height=6)
+        bar.grid(row=1, column=0, sticky="ew", padx=T.SPACE[6], pady=(0, T.SPACE[4]))
+        self.progress = ctk.CTkProgressBar(bar, progress_color=T.SIGNAL, fg_color=BORDER, height=6)
         self.progress.set(0)
-        self.status_label = ctk.CTkLabel(bar, text="", font=ctk.CTkFont(size=12), text_color=MUTED,
+        self.status_label = ctk.CTkLabel(bar, text="", font=font(12), text_color=MUTED,
                                          anchor="w")
         self.status_label.pack(fill="x")
 
@@ -250,8 +331,8 @@ class App(ctk.CTk):
         self._pages[name].tkraise()
         for n, b in self._nav.items():
             active = n == name
-            b.configure(fg_color="#2a1a1d" if active else "transparent",
-                        text_color=TEXT if active else MUTED)
+            b.configure(fg_color=T.SIGNAL_SOFT if active else "transparent",
+                        text_color=T.SIGNAL_INK if active else MUTED)
         if name == "Custom":
             self._load_custom_text()
 
@@ -262,38 +343,40 @@ class App(ctk.CTk):
         hero = Card(page)
         hero.pack(fill="x")
         hero.grid_columnconfigure(1, weight=1)
-        icon_src = Image.open(platform_ops.resource_path("assets/icon.png"))
-        self._hero_on = ctk.CTkImage(icon_src, size=(84, 84))
-        grey = icon_src.convert("LA").convert("RGBA")
-        self._hero_off = ctk.CTkImage(grey, size=(84, 84))
+        mark = Image.open(platform_ops.resource_path("assets/mark.png")).convert("RGBA")
+        self._hero_on = ctk.CTkImage(mark, size=(64, 64))
+        grey = mark.convert("LA").convert("RGBA")
+        grey.putalpha(mark.getchannel("A").point(lambda a: int(a * 0.35)))
+        self._hero_off = ctk.CTkImage(grey, size=(64, 64))
         self.hero_icon = ctk.CTkLabel(hero, image=self._hero_on, text="")
-        self.hero_icon.grid(row=0, column=0, rowspan=2, padx=(24, 18), pady=24)
-        self.status_title = ctk.CTkLabel(hero, text="", font=ctk.CTkFont(size=26, weight="bold"),
-                                         anchor="w")
-        self.status_title.grid(row=0, column=1, sticky="sw")
-        self.status_sub = ctk.CTkLabel(hero, text="", font=ctk.CTkFont(size=13), text_color=MUTED,
-                                       anchor="w", justify="left", wraplength=330)
-        self.status_sub.grid(row=1, column=1, sticky="nw")
+        self.hero_icon.grid(row=0, column=0, rowspan=3, padx=(T.SPACE[5], T.SPACE[4]), pady=T.SPACE[5])
+        self.status_pill = StatusPill(hero)
+        self.status_pill.grid(row=0, column=1, sticky="sw", pady=(T.SPACE[5], T.SPACE[1]))
+        self.status_title = ctk.CTkLabel(hero, text="", font=font(T.FONT_SIZE["title"] + 4, "bold"),
+                                         text_color=TEXT, anchor="w")
+        self.status_title.grid(row=1, column=1, sticky="w")
+        self.status_sub = ctk.CTkLabel(hero, text="", font=font(T.FONT_SIZE["body"]), text_color=MUTED,
+                                       anchor="w", justify="left", wraplength=420)
+        self.status_sub.grid(row=2, column=1, sticky="nw", pady=(0, T.SPACE[5]))
 
-        self.power = ctk.CTkSwitch(hero, text="", command=self._on_power_toggle,
-                                   switch_width=92, switch_height=46, progress_color=ACCENT,
-                                   button_color="#ffffff", button_hover_color="#f1f1f1",
-                                   fg_color=SURFACE_2)
-        self.power.grid(row=0, column=2, rowspan=2, padx=24)
+        self.power = toggle(hero, self._on_power_toggle, big=True)
+        self.power.grid(row=0, column=2, rowspan=3, padx=T.SPACE[5])
         self._busy_widgets.append(self.power)
 
         stats = ctk.CTkFrame(page, fg_color="transparent")
-        stats.pack(fill="x", pady=16)
+        stats.pack(fill="x", pady=T.SPACE[4])
         for i in range(3):
             stats.grid_columnconfigure(i, weight=1, uniform="s")
-        self.stat_count = StatCard(stats, "Domains blocked")
-        self.stat_update = StatCard(stats, "Last blocklist update")
-        self.stat_hosts = StatCard(stats, "Hosts file")
+        self.stat_count = StatCard(stats, "Blocked", "domains in the hosts file")
+        self.stat_update = StatCard(stats, "Last update", "of the blocklists")
+        self.stat_hosts = StatCard(stats, "Hosts file", "managed section")
         for i, c in enumerate((self.stat_count, self.stat_update, self.stat_hosts)):
-            c.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 8, 0))
-        self.stat_hosts.value.configure(font=ctk.CTkFont(size=15, weight="bold"))
+            c.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else T.SPACE[3], 0))
+        for c in (self.stat_update, self.stat_hosts):
+            c.value.configure(font=font(T.FONT_SIZE["title"], "bold"), text_color=TEXT,
+                              height=int(T.FONT_SIZE["display"] * 1.4))
 
-        self.warning = ctk.CTkLabel(page, text="", text_color="#ff8a8c", anchor="w", justify="left",
+        self.warning = ctk.CTkLabel(page, text="", text_color=T.WARNING, anchor="w", justify="left",
                                     wraplength=560)
         self.warning.pack(fill="x")
 
@@ -304,16 +387,17 @@ class App(ctk.CTk):
         self.ctrl.settings["protection_enabled"] = on
         self.power.select() if on else self.power.deselect()
         self.hero_icon.configure(image=self._hero_on if on else self._hero_off)
-        self.status_title.configure(text="Protected" if on else "Not protected",
-                                    text_color=OK if on else MUTED)
+        self.status_pill.set(on, "Protected" if on else "Off")
+        self.status_title.configure(text="Ads are blocked" if on else "Protection is off")
         self.status_sub.configure(
-            text="Ads and trackers are blocked for every browser and app."
-            if on else "Turn protection on to block ads system-wide.")
-        self.stat_count.value.configure(text=f"{st['blocked_count']:,}")
+            text="Covers every browser and app on this Mac."
+            if on else "Turn it on to block ads in every browser and app.")
+        self.stat_count.value.configure(text=f"{st['blocked_count']:,}",
+                                        text_color=T.SIGNAL if on else MUTED)
         self.stat_update.value.configure(text=relative_time(st["last_update"]))
         path = st["hosts_path"]
-        self.stat_hosts.value.configure(text=path if len(path) <= 24 else "…" + path[-23:])
-        self.warning.configure(text=f"⚠ {st['error']}" if st["error"] else "")
+        self.stat_hosts.value.configure(text=path if len(path) <= 16 else "…" + path[-15:])
+        self.warning.configure(text=st["error"] or "")
         if self.menubar:
             self.menubar.refresh()
 
@@ -337,15 +421,16 @@ class App(ctk.CTk):
         self.source_vars: dict[str, ctk.BooleanVar] = {}
         for src in blocklists.SOURCES:
             card = Card(page)
-            card.pack(fill="x", pady=4)
+            card.pack(fill="x", pady=T.SPACE[1])
             var = ctk.BooleanVar(value=bool(self.ctrl.settings["sources"].get(src.id)))
             self.source_vars[src.id] = var
             cb = ctk.CTkCheckBox(card, text=src.name, variable=var, command=self._save_sources,
-                                 fg_color=ACCENT, hover_color=ACCENT_HOVER, border_color=MUTED,
-                                 font=ctk.CTkFont(size=14, weight="bold"), text_color=TEXT)
-            cb.pack(anchor="w", padx=16, pady=(12, 0))
-            ctk.CTkLabel(card, text=src.description, text_color=MUTED, font=ctk.CTkFont(size=12),
-                         anchor="w").pack(fill="x", padx=48, pady=(0, 12))
+                                 fg_color=ACCENT, hover_color=ACCENT_HOVER, border_color=T.LINE_STRONG,
+                                 corner_radius=6, checkmark_color=T.ON_SIGNAL,
+                                 font=font(14, "bold"), text_color=TEXT)
+            cb.pack(anchor="w", padx=T.SPACE[4], pady=(T.SPACE[3], 0))
+            ctk.CTkLabel(card, text=src.description, text_color=MUTED, font=font(12),
+                         anchor="w").pack(fill="x", padx=48, pady=(0, T.SPACE[3]))
             self._busy_widgets.append(cb)
 
         row = ctk.CTkFrame(page, fg_color="transparent")
@@ -391,26 +476,25 @@ class App(ctk.CTk):
         cols.grid_columnconfigure((0, 1), weight=1, uniform="c")
         cols.grid_rowconfigure(1, weight=1)
         self.block_text = self._domain_box(cols, 0, "Always block", "e.g. ads.example.com")
-        self.allow_text = self._domain_box(cols, 1, "Never block (allowlist)", "e.g. example.com")
+        self.allow_text = self._domain_box(cols, 1, "Never block", "e.g. example.com")
 
         row = ctk.CTkFrame(page, fg_color="transparent")
         row.pack(fill="x", pady=(14, 0))
-        self.save_custom_btn = primary_button(row, "Save & apply", self.save_custom, width=140)
+        self.save_custom_btn = primary_button(row, "Save and apply", self.save_custom, width=150)
         self.save_custom_btn.pack(side="left")
         self._busy_widgets.append(self.save_custom_btn)
         self.custom_result = ctk.CTkLabel(row, text="", text_color=MUTED, anchor="w")
         self.custom_result.pack(side="left", padx=14)
 
     def _domain_box(self, parent, col, title, hint):
-        ctk.CTkLabel(parent, text=title, font=ctk.CTkFont(size=14, weight="bold"), text_color=TEXT,
-                     anchor="w").grid(row=0, column=col, sticky="ew", padx=(0 if col == 0 else 8, 0),
-                                      pady=(0, 6))
+        section_label(parent, title).grid(row=0, column=col, sticky="ew",
+                                          padx=(0 if col == 0 else T.SPACE[3], 0), pady=(0, T.SPACE[2]))
         box = ctk.CTkTextbox(parent, fg_color=SURFACE, border_color=BORDER, border_width=1,
-                             corner_radius=12, font=ctk.CTkFont(family="Menlo", size=13),
+                             corner_radius=T.RADIUS["md"], font=ctk.CTkFont(family="Menlo", size=13),
                              text_color=TEXT)
-        box.grid(row=1, column=col, sticky="nsew", padx=(0 if col == 0 else 8, 0))
-        ctk.CTkLabel(parent, text=hint, text_color=MUTED, font=ctk.CTkFont(size=11), anchor="w").grid(
-            row=2, column=col, sticky="ew", padx=(0 if col == 0 else 8, 0))
+        box.grid(row=1, column=col, sticky="nsew", padx=(0 if col == 0 else T.SPACE[3], 0))
+        ctk.CTkLabel(parent, text=hint, text_color=MUTED, font=font(11), anchor="w").grid(
+            row=2, column=col, sticky="ew", padx=(0 if col == 0 else T.SPACE[3], 0), pady=(T.SPACE[1], 0))
         return box
 
     def _load_custom_text(self):
@@ -452,15 +536,31 @@ class App(ctk.CTk):
             "Download fresh lists every 7 days. Applying them asks for your password.",
             self.ctrl.settings["auto_update"], self._on_auto_toggle)
 
+        theme_row = ctk.CTkFrame(card, fg_color="transparent")
+        theme_row.pack(fill="x", padx=18, pady=(10, 14))
+        text = ctk.CTkFrame(theme_row, fg_color="transparent")
+        text.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(text, text="Appearance", font=font(14, "bold"), text_color=TEXT,
+                     anchor="w").pack(fill="x")
+        ctk.CTkLabel(text, text="Match the system, or always use light or dark.", font=font(12),
+                     text_color=MUTED, anchor="w").pack(fill="x")
+        self.theme_seg = ctk.CTkSegmentedButton(
+            theme_row, values=list(APPEARANCE.values()), command=self._on_theme,
+            font=font(T.FONT_SIZE["small"], "bold"), height=32, corner_radius=T.RADIUS["sm"],
+            fg_color=SURFACE_2, unselected_color=SURFACE_2, unselected_hover_color=BORDER,
+            selected_color=ACCENT, selected_hover_color=ACCENT_HOVER, text_color=TEXT)
+        self.theme_seg.set(APPEARANCE.get(self.ctrl.settings.get("theme", "system"), "System"))
+        self.theme_seg.pack(side="right")
+
         card2 = Card(page)
-        card2.pack(fill="x", pady=16)
-        ctk.CTkLabel(card2, text="Restore original hosts file", font=ctk.CTkFont(size=14, weight="bold"),
+        card2.pack(fill="x", pady=T.SPACE[4])
+        ctk.CTkLabel(card2, text="Restore original hosts file", font=font(14, "bold"),
                      text_color=TEXT, anchor="w").pack(fill="x", padx=18, pady=(14, 0))
         ctk.CTkLabel(card2, text=f"Puts back the copy saved before MyAdBlocker's first change\n"
                                  f"({platform_ops.backup_path()}) and turns protection off.",
-                     text_color=MUTED, font=ctk.CTkFont(size=12), anchor="w", justify="left",
+                     text_color=MUTED, font=font(12), anchor="w", justify="left",
                      wraplength=520).pack(fill="x", padx=18)
-        self.restore_btn = secondary_button(card2, "Restore original…", self.restore, width=170)
+        self.restore_btn = secondary_button(card2, "Restore original", self.restore, width=170)
         self.restore_btn.pack(anchor="w", padx=18, pady=14)
         self._busy_widgets.append(self.restore_btn)
 
@@ -477,10 +577,10 @@ class App(ctk.CTk):
         row.pack(fill="x", padx=18, pady=10)
         text = ctk.CTkFrame(row, fg_color="transparent")
         text.pack(side="left", fill="x", expand=True)
-        ctk.CTkLabel(text, text=title, font=ctk.CTkFont(size=14, weight="bold"), text_color=TEXT,
+        ctk.CTkLabel(text, text=title, font=font(14, "bold"), text_color=TEXT,
                      anchor="w").pack(fill="x")
-        ctk.CTkLabel(text, text=desc, font=ctk.CTkFont(size=12), text_color=MUTED, anchor="w").pack(fill="x")
-        sw = ctk.CTkSwitch(row, text="", command=command, progress_color=ACCENT, fg_color=SURFACE_2)
+        ctk.CTkLabel(text, text=desc, font=font(12), text_color=MUTED, anchor="w").pack(fill="x")
+        sw = toggle(row, command)
         sw.pack(side="right")
         sw.select() if value else sw.deselect()
         return sw
@@ -494,6 +594,12 @@ class App(ctk.CTk):
             log.exception("autostart change failed")
             self.login_switch.select() if not want else self.login_switch.deselect()
             messagebox.showerror(*friendly_error(exc))
+
+    def _on_theme(self, label: str):
+        key = next(k for k, v in APPEARANCE.items() if v == label)
+        self.ctrl.settings["theme"] = key
+        self.ctrl.save_settings()
+        ctk.set_appearance_mode(label)
 
     def _on_auto_toggle(self):
         self.ctrl.settings["auto_update"] = bool(self.auto_switch.get())
