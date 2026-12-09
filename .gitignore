@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+# PyInstaller
+desktop-app/build/
+desktop-app/dist/
+desktop-app/*.spec
+desktop-app/icon.iconset/
+# OS
+.DS_Store

@@ -1,0 +1,12 @@
+{
+  "name": "myadblocker-extension",
+  "private": true,
+  "description": "Dev scripts for the MyAdBlocker Chrome extension. No runtime dependencies.",
+  "type": "module",
+  "scripts": {
+    "rules": "node scripts/build-rules.js",
+    "rules:offline": "node scripts/build-rules.js --offline",
+    "icons": "node scripts/generate-icons.js",
+    "validate": "node scripts/validate.js"
+  }
+}

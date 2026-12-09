@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>MyAdBlocker · Options</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="../icons/icon48.png" alt="" width="32" height="32">
+        <span>MyAdBlocker</span>
+      </div>
+      <nav>
+        <a href="#allowlist" class="active">Allowlist</a>
+        <a href="#custom">Custom block rules</a>
+        <a href="#backup">Import / Export</a>
+        <a href="#stats">Statistics</a>
+      </nav>
+      <div class="power-row">
+        <span>Protection</span>
+        <button class="switch" id="powerSwitch" role="switch" aria-checked="true" aria-label="Protection">
+          <span class="knob"></span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="content">
+      <section id="allowlist" class="panel">
+        <h2>Allowlist</h2>
+        <p class="desc">Sites where blocking is paused. Subdomains are included
+          (<code>example.com</code> also covers <code>shop.example.com</code>).</p>
+        <form class="add-row" data-list="allowlist">
+          <input type="text" placeholder="example.com" aria-label="Domain to allow" autocomplete="off" spellcheck="false">
+          <button class="btn primary" type="submit">Add</button>
+        </form>
+        <ul class="domain-list" id="allowlistItems"></ul>
+      </section>
+
+      <section id="custom" class="panel">
+        <h2>Custom block rules</h2>
+        <p class="desc">Extra domains to block everywhere, on top of the built-in list.</p>
+        <form class="add-row" data-list="customBlock">
+          <input type="text" placeholder="tracker.example.net" aria-label="Domain to block" autocomplete="off" spellcheck="false">
+          <button class="btn primary" type="submit">Block</button>
+        </form>
+        <ul class="domain-list" id="customBlockItems"></ul>
+      </section>
+
+      <section id="backup" class="panel">
+        <h2>Import / Export</h2>
+        <p class="desc">Save your allowlist and custom rules to a JSON file, or load them from one.</p>
+        <div class="button-row">
+          <button class="btn" id="exportBtn" type="button">Export settings</button>
+          <label class="btn" for="importFile">Import settings…</label>
+          <input type="file" id="importFile" accept="application/json,.json" hidden>
+        </div>
+      </section>
+
+      <section id="stats" class="panel">
+        <h2>Statistics</h2>
+        <div class="stat-row">
+          <div>
+            <span class="num" id="totalCount">0</span>
+            <span class="desc">requests blocked all time</span>
+          </div>
+          <button class="btn danger" id="resetStats" type="button">Reset stats</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="options.js"></script>
+</body>
+</html>
