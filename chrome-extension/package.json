@@ -9,6 +9,8 @@
     "icons": "node scripts/generate-icons.js",
     "validate": "node scripts/validate.js",
     "test:stats": "node scripts/test-stats.mjs",
+    "test:transfer": "node scripts/test-transfer.mjs",
+    "test:update": "node scripts/test-update.mjs",
     "test:options": "node scripts/test-options.mjs"
   }
 }

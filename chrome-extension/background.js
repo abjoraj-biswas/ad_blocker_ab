@@ -14,9 +14,11 @@
  *  - Desktop bridge: blocked counts go to the Snip desktop app on this
  *    computer (native messaging) for its lifetime statistics.
  *
- * No network requests are made from here, ever.
+ *  - Updates (updates.js): once a day a look at Snip's releases on GitHub, the
+ *    only network request Snip makes. Nothing about you is sent.
  */
 import { countBlocked, sendQueue, startBridge } from './desktop-bridge.js';
+import { noteStatsReset, offeredVersion, startUpdates, updateHandlers } from './updates.js';
 import { addToHistory, addDays, cleanHistory, KEEP_DAYS, localDay, planMigration, toCount } from './lib/stats.js';
 
 // ---------------------------------------------------------------------------
@@ -373,7 +375,8 @@ const handlers = {
       paused: isHostAllowlisted(host, settings.allowlist),
       pageBlocked: tabId != null ? await getTabCount(tabId) : 0,
       totalBlocked: settings.totalBlocked,
-      staticRules: (await chrome.declarativeNetRequest.getEnabledRulesets()).length > 0
+      staticRules: (await chrome.declarativeNetRequest.getEnabledRulesets()).length > 0,
+      update: await offeredVersion()
     };
   },
 
@@ -474,7 +477,8 @@ const handlers = {
     return queueStats(async () => {
       pendingDays.clear();
       pendingTab.clear();
-      await chrome.storage.local.set({ totalBlocked: 0, youtubeBlocked: 0, history: {} });
+      await chrome.storage.local.set({ totalBlocked: 0, youtubeBlocked: 0, history: {}, imports: {} });
+      await noteStatsReset();
       await chrome.storage.session.set({ tabCounts: {} });
       return { totalBlocked: 0 };
     });
@@ -482,7 +486,9 @@ const handlers = {
 };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  const handler = handlers[msg?.type];
+  // Updates and full backups only for Snip's own pages, not for content scripts.
+  const ownPage = sender.url?.startsWith(chrome.runtime.getURL(''));
+  const handler = handlers[msg?.type] || (ownPage && updateHandlers[msg?.type]);
   if (!handler) return false;
   handler(msg, sender)
     .then((result) => sendResponse({ ok: true, result }))
@@ -507,6 +513,7 @@ chrome.runtime.onInstalled.addListener(async () => {
 
 chrome.runtime.onStartup.addListener(() => syncRules());
 
+startUpdates({ queueStats, flushStats, syncRules }); // first: it looks at the storage as it was left
 migrateStats();
 startBridge();
 sendQueue();

@@ -7,7 +7,25 @@ From 1.4.0 on, the Chrome extension and the desktop apps share one version numbe
 they were numbered separately, so some entries say which part they are about. Versions 1.1.0 to
 1.3.1 were never published as downloads; 1.4.0 contains all of them.
 
-## [1.4.0] - 2026-12-10
+## [1.5.0] - 2026-12-10
+
+### Added
+- Check for updates in the desktop apps and the Chrome extension: once a day (can be switched
+  off) or with a button, from the releases on GitHub. Every download is checked against its
+  SHA-256 checksum.
+- Desktop apps: "Update now" downloads and installs the new version and opens Snip again.
+  Settings and statistics are backed up first. On a Mac, the old version comes back if the new one
+  doesn't start. Optional beta versions.
+- Chrome extension: a permanent folder, looked after by the desktop app, so the extension can be
+  updated with one click. Its data is backed up first and checked afterwards.
+- Chrome extension: an About tab with the version, the release notes, and steps for moving to the
+  permanent folder or updating by hand.
+- Chrome extension: save all data to a file. Importing it adds to what is there and counts
+  nothing twice.
+
+### Changed
+- The Chrome extension now makes one network request a day, to api.github.com.
+
 
 ### Added
 - Downloads for Chrome, macOS and Windows on the GitHub releases page, with checksums, and a
@@ -128,6 +146,7 @@ The first version, called MyAdBlocker.
 - Desktop apps for macOS and Windows that block ad domains for every app through the hosts file.
 - One design for the extension and both apps, in light and dark mode.
 
+[1.5.0]: https://github.com/abjoraj-biswas/snip/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/abjoraj-biswas/snip/compare/pre...v1.4.0
 [1.3.1]: https://github.com/abjoraj-biswas/snip/commit/1c9dd0f
 [1.3.0]: https://github.com/abjoraj-biswas/snip/commit/f78e8be

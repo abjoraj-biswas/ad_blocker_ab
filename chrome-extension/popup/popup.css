@@ -104,3 +104,19 @@ body { width: 320px; margin: 0; }
   transition: color var(--x-motion) ease;
 }
 .text-link:hover { color: var(--c-ink); text-decoration: underline; }
+
+/* ---- Update banner ------------------------------------------------------------------- */
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-4);
+  border-radius: var(--r-pill);
+  background: var(--c-signal-soft);
+  color: var(--c-signal-ink);
+  font-size: var(--fs-small);
+  text-decoration: none;
+}
+.update-banner b { font-weight: var(--fw-strong); }
+.update-banner:hover b { text-decoration: underline; }

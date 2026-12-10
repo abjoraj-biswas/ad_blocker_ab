@@ -36,6 +36,11 @@
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/></svg>
           <span class="tab-name">Backup</span>
         </a>
+        <a href="#about" id="tab-about" role="tab" aria-controls="panel-about" aria-selected="false" tabindex="-1">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/></svg>
+          <span class="tab-name">About</span>
+          <span class="update-dot" id="aboutDot" role="img" aria-label="Update available" hidden></span>
+        </a>
       </nav>
 
       <div class="protection card" id="protection" data-state="loading">
@@ -67,7 +72,15 @@
         <p data-desc="custom" hidden>Extra domains to block everywhere, on top of the built-in list.</p>
         <p data-desc="stats" hidden>Counted on this computer only. Nothing is sent anywhere.</p>
         <p data-desc="backup" hidden>Save your allowlist and custom rules to a file, or load them from one.</p>
+        <p data-desc="about" hidden>Your version of Snip, and updates.</p>
       </header>
+
+      <div class="update-banner" id="updateBanner" hidden>
+        <strong id="updateBannerText"></strong>
+        <a class="btn ghost" href="#about">What's new</a>
+        <button class="btn ghost" id="bannerLater" type="button">Later</button>
+        <button class="btn primary small" id="bannerUpdate" type="button">Update now</button>
+      </div>
 
       <p class="note reload-note" id="reloadNote" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/></svg>Snip was updated. To finish, open chrome://extensions and press ↻ on Snip's card.</p>
 
@@ -174,6 +187,63 @@
           </div>
         </div>
         <p class="note"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/></svg>Changes apply right away in every tab.</p>
+      </section>
+
+      <section id="panel-about" class="panel" role="tabpanel" aria-labelledby="tab-about" hidden>
+        <p class="note good-note" id="updateNote" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span id="updateNoteText"></span><button class="btn ghost" id="noteClose" type="button">OK</button></p>
+
+        <div class="card about-card">
+          <div class="about-row">
+            <div class="about-text">
+              <h2 id="versionText">Snip</h2>
+              <p id="checkText" role="status"></p>
+            </div>
+            <button class="btn" id="checkBtn" type="button">Check for updates</button>
+            <button class="btn primary" id="updateNow" type="button" hidden></button>
+          </div>
+          <div class="update-progress" id="updateProgress" hidden>
+            <p id="updateStep" role="status"></p>
+            <progress id="updateBar" max="1" value="0" aria-labelledby="updateStep"></progress>
+          </div>
+          <p class="update-problem" id="updateProblem" role="alert" hidden></p>
+          <label class="about-row about-switch">
+            <span class="about-text"><b>Check for updates automatically</b><span>Once a day, on Snip's page on GitHub. Nothing about you is sent.</span></span>
+            <input class="switch" id="autoCheck" type="checkbox" role="switch" checked>
+          </label>
+        </div>
+
+        <div class="card about-card" id="manualCard" hidden>
+          <h2>Updating by hand</h2>
+          <ol class="steps">
+            <li>On the <a id="releaseLink" href="https://github.com/abjoraj-biswas/snip/releases" target="_blank" rel="noreferrer">release page</a>, download <code id="zipName"></code> and unzip it.</li>
+            <li>Replace the contents of the folder Snip is loaded from with the unzipped files. Don't remove Snip from Chrome. (Is that folder a git project? Then update it with git instead.)</li>
+            <li>Open <button class="link open-extensions" type="button">chrome://extensions</button> and press ↻ on Snip's card.</li>
+          </ol>
+          <p class="about-hint">Your lists, settings and statistics are kept: Chrome stores them separately from these files. To be extra safe, <button class="link" id="manualFile" type="button">save your data to a file</button> first.</p>
+        </div>
+
+        <div class="card about-card" id="moveCard" hidden>
+          <h2>Moving Snip to its permanent folder</h2>
+          <p class="about-hint">Snip is loaded from a folder that it can't update. The Snip app has a permanent folder for it. Move once, and from then on updating takes one click.</p>
+          <ol class="steps">
+            <li>Save your data and let the Snip app prepare the folder.
+              <div><button class="btn primary small" id="moveBtn" type="button">Get ready</button></div>
+              <div class="move-no-app" id="moveNoApp" role="alert" hidden><span id="moveNoAppText"></span> Install the newest app from the <a href="https://github.com/abjoraj-biswas/snip/releases" target="_blank" rel="noreferrer">release page</a>, open it once and try again. You can also <button class="link" id="moveFile" type="button">save your data to a file</button> and load it later in Backup → Import.</div>
+            </li>
+          </ol>
+          <ol class="steps" id="moveSteps" start="2" hidden>
+            <li>Open <button class="link open-extensions" type="button">chrome://extensions</button> and turn on <b>Developer mode</b> (top right). Leave it on: Chrome needs it to run Snip. Don't remove the old Snip.</li>
+            <li>Click <b>Load unpacked</b> and choose this folder:
+              <div class="path"><code id="movePath"></code><button class="btn ghost" id="copyPath" type="button">Copy</button></div>
+            </li>
+            <li>Done. The new folder takes the place of the old one, with all your data. This page closes, opens again and says “Snip now runs from its permanent folder”.</li>
+          </ol>
+        </div>
+
+        <div class="card about-card" id="notesCard" hidden>
+          <h2 id="notesTitle"></h2>
+          <div class="release-notes" id="notesText" tabindex="0" role="region" aria-labelledby="notesTitle"></div>
+        </div>
       </section>
     </main>
   </div>

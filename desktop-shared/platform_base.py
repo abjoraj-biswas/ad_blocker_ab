@@ -39,7 +39,7 @@ from pathlib import Path
 import legacy
 
 APP_NAME = "Snip"
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 TAGLINE = "Snip: cut out ads and trackers."
 SHARED_DIR = Path(__file__).resolve().parent
 
@@ -386,6 +386,22 @@ class Platform:
         import native_host
         for d in self.native_host_manifest_dirs():
             (d / f"{native_host.HOST_NAME}.json").unlink(missing_ok=True)
+
+    # ---- updates (updater.py, extension_files.py) ----------------------------
+    update_kind = ""  # which file of a release this system needs: see updater.ASSETS
+
+    def extension_dir(self) -> Path:
+        """The Chrome extension's permanent folder."""
+        return self.data_dir() / "extension"
+
+    def update_blocker(self) -> str | None:
+        """Why this copy of the app can't update itself (a sentence), or None."""
+        return "Snip can't update itself on this system."
+
+    def install_update(self, download: Path, version: str) -> None:
+        """Check the (already verified) download and start the program that
+        installs it as soon as this app has quit. Raises if nothing was started."""
+        raise NotImplementedError
 
     # ---- single instance ---------------------------------------------------
     _lock_handle = None

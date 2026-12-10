@@ -42,6 +42,9 @@ function render() {
   pauseBtn.textContent = paused ? 'Resume blocking' : 'Pause on this site';
   pauseBtn.classList.toggle('primary', paused);
 
+  $('updateBanner').hidden = !state.update;
+  $('updateText').textContent = state.update ? `Snip ${state.update} is available` : '';
+
   $('pageCount').textContent = fmt.format(pageBlocked);
   $('totalCount').textContent = fmt.format(totalBlocked);
   fitNumbers();
@@ -93,6 +96,7 @@ async function init() {
     window.close();
   };
   $('statsLink').addEventListener('click', openOptions('stats'));
+  $('updateBanner').addEventListener('click', openOptions('about')); // notes, "Update now" and progress
   $('openOptions').addEventListener('click', openOptions('allowlist'));
   $('optionsLink').addEventListener('click', openOptions('allowlist'));
 

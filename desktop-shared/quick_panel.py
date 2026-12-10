@@ -14,6 +14,7 @@ import customtkinter as ctk
 
 import theme as T
 import widgets as W
+from update_ui import UpdateBanner
 from widgets import display_font
 
 A = T.APP
@@ -51,6 +52,7 @@ class QuickPanel(tk.Toplevel):
             relx=0.5, rely=0.5, anchor="center")
         W.IconButton(top, "settings", lambda: self._go("Settings")).place(x=inner + 5, y=0, anchor="ne")
 
+        self.banner = UpdateBanner(card, self.app.updates, narrow=True)
         self.power = W.PowerButton(card, self.app._on_power, size="panel", hidden=self.P.app_hidden)
         self.power.pack(pady=(9, 0))
         self.title_label = ctk.CTkLabel(card, text="", font=display_font(A["font_panel_status"]), height=29)
@@ -66,6 +68,7 @@ class QuickPanel(tk.Toplevel):
         if self.state() == "withdrawn":
             return
         on = self.app._protected
+        self._show_banner()
         self.power.set(on, self.app._busy)
         self.title_label.configure(text="Protected" if on else "Protection off",
                                    text_color=T.INK if on else T.INK_MUTED)
@@ -76,6 +79,18 @@ class QuickPanel(tk.Toplevel):
         self.stats.set(0, f"{db.blocked_today():,}" if db else "–", T.SIGNAL if on else T.INK)
         self.stats.set(1, f"{db.lifetime()['total_blocked']:,}" if db else "–")
 
+    def _show_banner(self) -> None:
+        release = self.app.updates.shown_release()
+        if release:
+            self.banner.set(release.version, self.app._busy)
+        if bool(release) == bool(self.banner.winfo_manager()):
+            return
+        if release:
+            self.banner.pack(padx=21, pady=(12, 0), fill="x", before=self.power)
+        else:
+            self.banner.pack_forget()
+        self._fit()
+
     # ---- open / close -----------------------------------------------------
     def toggle(self) -> None:
         if self.state() != "withdrawn":
@@ -85,11 +100,15 @@ class QuickPanel(tk.Toplevel):
             # panel; that same click must not open it again.)
             self.open()
 
-    def open(self) -> None:
+    def _fit(self) -> None:
         self.update_idletasks()
         w, h = self.winfo_reqwidth(), self.winfo_reqheight()
         x, y = self.P.panel_position(self.app, w, h)
         self.geometry(f"{w}x{h}+{x}+{y}")
+
+    def open(self) -> None:
+        self._show_banner()
+        self._fit()
         self.deiconify()
         self.app.refresh_status()
         self.refresh()

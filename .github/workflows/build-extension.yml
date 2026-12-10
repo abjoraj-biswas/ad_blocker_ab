@@ -26,6 +26,7 @@ jobs:
         run: |
           node scripts/validate.js
           node scripts/test-stats.mjs
+          node scripts/test-transfer.mjs
 
       - name: Install Chromium for the browser tests
         run: |
@@ -41,6 +42,7 @@ jobs:
         run: |
           xvfb-run -a node scripts/test-options.mjs
           xvfb-run -a node scripts/test-youtube-offline.mjs
+          xvfb-run -a node scripts/test-update.mjs
 
       - name: Zip the extension
         # git archive takes only committed files: no _metadata, node_modules or .DS_Store

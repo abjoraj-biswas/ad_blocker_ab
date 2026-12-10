@@ -1,9 +1,11 @@
 /**
- * Options page: allowlist, custom block domains, import/export, stats.
+ * Options page: allowlist, custom block domains, import/export, stats, about.
  * All changes go through the background worker so rules stay in sync.
  */
 import { fitNumbers, watchNumbers } from '../lib/fit.js';
+import { refreshAbout, saveFile, wireAbout } from './about.js';
 import { setHistory, wireChart } from './chart.js';
+import { BACKUP_KIND } from '../lib/transfer.js';
 import { cleanHistory, formatCount, formatDate, KEEP_DAYS, localDay } from '../lib/stats.js';
 
 const $ = (id) => document.getElementById(id);
@@ -131,14 +133,7 @@ function wireAddForms() {
 function wireImportExport() {
   $('exportBtn').addEventListener('click', async () => {
     try {
-      const data = await send('exportSettings');
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `snip-settings-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      saveFile(await send('exportSettings'), 'snip-settings');
       toast('Settings exported');
     } catch (err) {
       toast(err.message, true);
@@ -153,9 +148,11 @@ function wireImportExport() {
     try {
       // Also accepts myadblocker-settings-*.json files exported before the rename.
       const data = JSON.parse(await file.text());
-      const result = await send('importSettings', { data });
+      // A data file (About → Moving Snip) has everything, and is added to what is here.
+      const full = [data?.kind, data?.content?.kind].includes(BACKUP_KIND);
+      const result = await send(full ? 'importData' : 'importSettings', { data });
       await load();
-      toast(`Imported ${result.allowlist.length} allowed and ${result.customBlock.length} blocked domains`);
+      toast(full ? 'Your lists and statistics were added' : `Imported ${result.allowlist.length} allowed and ${result.customBlock.length} blocked domains`);
     } catch (err) {
       toast(`Import failed: ${err.message}`, true);
     }
@@ -187,11 +184,11 @@ function wireMisc() {
 }
 
 /* Sidebar tabs --------------------------------------------------------------
- * One section at a time. The URL hash (#allowlist, #custom, #stats, #backup)
- * says which; the panels' ids are "panel-…", so the hash never matches an
+ * One section at a time. The URL hash (#allowlist, #custom, #stats, #backup,
+ * #about) says which; the panels' ids are "panel-…", so the hash never matches an
  * element and the browser never scrolls. Clicking a tab link sets the hash,
  * and `hashchange` (clicks, back/forward, edited URL) shows the section. */
-const TABS = ['allowlist', 'custom', 'stats', 'backup'];
+const TABS = ['allowlist', 'custom', 'stats', 'backup', 'about'];
 
 function tabFromHash() {
   const key = decodeURIComponent(location.hash.slice(1)).toLowerCase();
@@ -245,8 +242,12 @@ wireTabs();
 wireAddForms();
 wireImportExport();
 wireMisc();
+wireAbout({ send, toast });
+refreshAbout();
 load().catch((err) => toast(err.message, true));
 // Coming back to this tab: show what changed meanwhile (counters, popup changes).
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) load().catch(() => {});
+  if (document.hidden) return;
+  load().catch(() => {});
+  refreshAbout();
 });

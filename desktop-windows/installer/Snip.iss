@@ -14,6 +14,12 @@
 ;     copies them over the first time it starts, and replaces the old
 ;     "MyAdBlocker" start-up task with "Snip" if start with Windows was on.
 ;
+; Updating (Snip runs this installer with /VERYSILENT, see platform_windows.py):
+; the same AppId makes it an upgrade in place, and Snip is opened again at the
+; end. Nothing here may touch %APPDATA%\Snip (settings, statistics) or
+; %LOCALAPPDATA%\Snip (logs, the Chrome extension's permanent folder);
+; desktop-windows/tests/test_update_windows.py checks that.
+;
 ; Uninstalling removes Snip's section from the hosts file (so it's back to
 ; the original, plus anything you added yourself since), deletes the "Snip"
 ; start-up task, and flushes the DNS cache. If the DNS filter was in use, it
@@ -24,7 +30,7 @@
 ; that folder yourself to remove them (see the README).
 
 #define AppName "Snip"
-#define AppVersion "1.4.0"
+#define AppVersion "1.5.0"
 #define AppURL "https://github.com/abjoraj-biswas/snip"
 #define AppExe "Snip.exe"
 #define HostExe "SnipHost.exe"
@@ -86,6 +92,11 @@ Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
+; The DNS filter is closed with the app (see [Code]): start it again at once,
+; because Windows uses it to look up every name. Does nothing if it isn't set up.
+Filename: "{sys}\schtasks.exe"; Parameters: "/Run /TN ""{#AppName} DNS"""; Flags: runhidden
+; After a silent update there is no last page with "Launch Snip".
+Filename: "{app}\{#AppExe}"; Flags: nowait skipifnotsilent shellexec
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent shellexec
 
 [UninstallRun]

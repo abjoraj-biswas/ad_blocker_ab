@@ -14,10 +14,12 @@ from typing import Callable
 
 import blocklists
 import dns_filter
+import extension_files
 import hosts_manager
 import platform_base
 import settings as settings_mod
 import stats as stats_mod
+import updater
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +31,8 @@ class Controller:
         self._lock = threading.Lock()  # one hosts operation at a time
         self._stats: stats_mod.StatsDB | None = None
         self.stats_error: str | None = None
+        self.updater = updater.Updater(self.platform.data_dir())
+        self.extension = extension_files.InstalledExtension(self.platform)
 
     # ------------------------------------------------------------ statistics
     @property
@@ -250,6 +254,40 @@ class Controller:
         self.platform.set_autostart(enabled)
         self.settings["start_at_login"] = enabled
         self.save_settings()
+
+    # ---------------------------------------------------------------- updates
+    def available_update(self) -> updater.Release | None:
+        """The newer version found by the last check, if any (no network)."""
+        return self.updater.available(bool(self.settings["beta_updates"]))
+
+    def show_update_again(self) -> None:
+        if self.settings["update_later"]:
+            self.settings["update_later"] = None
+            self.save_settings()
+
+    def install_update(self, release: updater.Release,
+                       progress: Callable[[float, str], None] | None = None) -> None:
+        """Download, check, back up the user's data, then start the installer.
+        It waits for Snip to quit, so the caller must quit the app now. If
+        this raises, nothing was installed and Snip just keeps running.
+
+        The hosts file and the DNS settings aren't touched: protection stays
+        as it is, also while the app is being replaced."""
+        data_dir, kind = self.platform.data_dir(), self.platform.update_kind
+        report = progress or (lambda frac, msg="": None)
+        download = self.updater.fetch(release, kind, lambda f, msg: report(f * 0.9, msg))
+        report(0.92, "Backing up your settings and statistics…")
+        saved = updater.backup_data(data_dir, self.updater.version, release.version)
+        log.info("Data backed up to %s", saved)
+        report(0.95, f"Installing Snip {release.version}…")
+        updater.set_pending(data_dir, self.updater.version, release.version)
+        try:
+            self.platform.install_update(download, release.version)
+        except BaseException:
+            updater.clear_pending(data_dir)
+            raise
+        log.info("The installer for %s is waiting for Snip to quit", release.version)
+        report(1.0, "Snip closes now and opens again in a moment…")
 
     # -------------------------------------------------------------- uninstall
     def uninstall_cleanup(self) -> list[str]:

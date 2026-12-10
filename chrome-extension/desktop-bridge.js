@@ -9,6 +9,9 @@
  *
  * Delivery is safe to retry: every batch gets an id before it's sent, and
  * the app ignores an id it has already recorded, so nothing is counted twice.
+ *
+ * connectHost() is the same connection for longer talks: backups and updates
+ * of the extension (updates.js).
  */
 
 const HOST = 'com.snip.stats';
@@ -17,6 +20,8 @@ const MAX_AGE_HOURS = 24 * 30; // drop counts the app hasn't collected after 30 
 const MAX_DOMAINS_PER_BATCH = 5000;
 const SEND_DELAY_MS = 15_000;
 const ALARM = 'desktop-bridge';
+const ANSWER_MS = 60_000;      // no answer for this long: give up
+const DOWNLOAD_MS = 5 * 60_000; // the same while downloading, between two progress reports
 
 let pending = new Map(); // "YYYY-MM-DD HH" -> Map(domain -> count), not yet in storage
 let saveTimer = null;
@@ -50,13 +55,29 @@ async function loadQueue() {
   return Array.isArray(q) ? q : [];
 }
 
+// Changes to the stored queue are read-then-write, so they run one after the other.
+let queueLock = Promise.resolve();
+/** Store what `change(queue)` returns. */
+export function editQueue(change) {
+  const run = queueLock.then(async () => {
+    const queue = await change(await loadQueue());
+    await chrome.storage.local.set({ [QUEUE_KEY]: queue });
+    return queue;
+  });
+  queueLock = run.catch(() => {});
+  return run;
+}
+
 /** Move in-memory counts into the stored queue (merged into open batches). */
-async function saveQueue() {
+function saveQueue() {
+  clearTimeout(saveTimer);
   saveTimer = null;
-  if (!pending.size) return;
+  return pending.size ? editQueue(addPending) : queueLock;
+}
+
+function addPending(queue) {
   const adds = pending;
   pending = new Map();
-  const queue = await loadQueue();
   for (const [hour, domains] of adds) {
     // Only a batch without an id is still open; one with an id may already
     // be on its way and must not change.
@@ -72,7 +93,14 @@ async function saveQueue() {
     }
   }
   const oldest = hourKey(new Date(Date.now() - MAX_AGE_HOURS * 3600_000));
-  await chrome.storage.local.set({ [QUEUE_KEY]: queue.filter((b) => b.hour >= oldest) });
+  return queue.filter((b) => b.hour >= oldest);
+}
+
+/** Store everything and give every batch its id, so a backup of the queue can
+ *  be sent from somewhere else without being counted twice. */
+export async function closeBatches() {
+  await saveQueue();
+  return editQueue((queue) => queue.map((b) => (b.id ? b : { ...b, id: crypto.randomUUID() })));
 }
 
 function sendNative(message) {
@@ -85,20 +113,64 @@ function sendNative(message) {
   });
 }
 
+/** There is no desktop app to talk to, or it's too old. The text says which. */
+export class NoApp extends Error {}
+
+/**
+ * A connection for several messages: `ask` sends one and waits for its answer
+ * (`onProgress` gets the 0..1 reports in between). Close it when done.
+ */
+export function connectHost() {
+  const port = chrome.runtime.connectNative(HOST);
+  let waiting = null;
+  let gone = null;
+  let answered = false;
+  let timer = null;
+  const wait = () => {
+    clearTimeout(timer);
+    if (waiting) timer = setTimeout(() => { port.disconnect(); lost(); }, waiting.onProgress ? DOWNLOAD_MS : ANSWER_MS);
+  };
+  const lost = () => {
+    gone = answered ? new Error('The connection to the Snip app was lost. Try again.')
+      : new NoApp('The Snip app isn\'t installed on this computer, or can\'t be started.');
+    waiting?.reject(gone);
+    waiting = null;
+    wait();
+  };
+  port.onMessage.addListener((m) => {
+    if (!waiting) return;
+    if (typeof m?.progress === 'number') { waiting.onProgress?.(m.progress); wait(); return; }
+    const { resolve, reject } = waiting;
+    waiting = null;
+    answered = true;
+    wait();
+    if (m?.ok === true) resolve(m);
+    else if (/unknown message type/.test(m?.error)) reject(new NoApp('The Snip app on this computer is too old for this.')); // before 1.5.0
+    else reject(new Error(m?.error || 'The Snip app gave no answer.'));
+  });
+  port.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError; // read it, or Chrome logs it as an error
+    lost();
+  });
+  return {
+    ask: (message, onProgress) => new Promise((resolve, reject) => {
+      if (gone) { reject(gone); return; }
+      waiting = { resolve, reject, onProgress };
+      wait();
+      port.postMessage(message);
+    }),
+    close: () => { clearTimeout(timer); port.disconnect(); }
+  };
+}
+
 /** Send every stored batch, oldest first. Stops at the first failure. */
 export async function sendQueue() {
   sendTimer = null;
   if (sending) return;
   sending = true;
   try {
-    await saveQueue();
-    let queue = await loadQueue();
-    for (const batch of queue) {
-      if (!batch.id) {
-        batch.id = crypto.randomUUID();
-        // Store the id BEFORE sending: a retry after a crash reuses it.
-        await chrome.storage.local.set({ [QUEUE_KEY]: queue });
-      }
+    // The ids are stored BEFORE sending: a retry after a crash reuses them.
+    for (const batch of await closeBatches()) {
       try {
         await sendNative({ type: 'counts', batch_id: batch.id, hour: batch.hour, domains: batch.domains });
       } catch (err) {
@@ -106,8 +178,8 @@ export async function sendQueue() {
         await chrome.storage.local.set({ desktopBridge: { ok: false, error: err.message, at: Date.now() } });
         return;
       }
-      queue = (await loadQueue()).filter((b) => b.id !== batch.id);
-      await chrome.storage.local.set({ [QUEUE_KEY]: queue, desktopBridge: { ok: true, at: Date.now() } });
+      await editQueue((queue) => queue.filter((b) => b.id !== batch.id));
+      await chrome.storage.local.set({ desktopBridge: { ok: true, at: Date.now() } });
     }
   } finally {
     sending = false;

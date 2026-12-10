@@ -15,6 +15,10 @@ platform_mac.py: macOS implementation of platform_base.Platform.
   it on, one to turn it off; the original DNS settings are saved and restored.
 * Chrome bridge: a native messaging host manifest in each Chromium browser's
   NativeMessagingHosts folder (no password needed).
+* Updates: the new Snip.app is unpacked and checked in a temp folder, then
+  UPDATE_HELPER swaps the two apps once Snip has quit, opens the new one and
+  puts the old one back if it doesn't start. Only asks for the password if
+  the Applications folder isn't writable.
 * Upgrading from MyAdBlocker: its LaunchAgent is replaced by Snip's, its hosts
   backup is copied to the new name inside the same root script, and the old
   MyAdBlocker.app is pointed out once so it can go to the Bin.
@@ -26,14 +30,19 @@ import ctypes.util
 import json
 import logging
 import os
+import platform
 import plistlib
+import re
 import shlex
+import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 import legacy
 import theme
+import updater
 from platform_base import DnsFilterError, HostsWriteError, Platform, PrivilegeCancelled
 
 log = logging.getLogger(__name__)
@@ -89,18 +98,21 @@ def applescript_string(s: str) -> str:
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def build_osascript_command(shell_script: str) -> list[str]:
+HOSTS_PROMPT = "Snip wants to update the hosts file to block ads."
+
+
+def build_osascript_command(shell_script: str, prompt: str = HOSTS_PROMPT) -> list[str]:
     script = (
         f"do shell script {applescript_string(shell_script)} "
-        f"with prompt {applescript_string('Snip wants to update the hosts file to block ads.')} "
+        f"with prompt {applescript_string(prompt)} "
         "with administrator privileges"
     )
     return ["osascript", "-e", script]
 
 
-def run_as_admin(shell_script: str) -> None:
+def run_as_admin(shell_script: str, prompt: str = HOSTS_PROMPT) -> None:
     """Run `shell_script` as root after the macOS password prompt."""
-    proc = subprocess.run(build_osascript_command(shell_script), capture_output=True, text=True)
+    proc = subprocess.run(build_osascript_command(shell_script, prompt), capture_output=True, text=True)
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout).strip()
         if "-128" in err or "User canceled" in err or "cancelled" in err.lower():
@@ -116,6 +128,83 @@ def build_launch_agent(program_args: list[str]) -> dict:
         "ProcessType": "Interactive",
         "LimitLoadToSessionType": "Aqua",  # only in a GUI login session
     }
+
+
+# ---- updating -----------------------------------------------------------------
+
+# Runs on its own (as `sh -c`, so there is no script file another program could
+# change first) while Snip quits. At every moment one complete Snip.app is in
+# place or in $work. The data folder is never touched, except for the marker.
+UPDATE_HELPER = r"""
+pid=$1 app=$2 new=$3 work=$4 marker=$5 version=$6 uid=$7 log=$8 pattern=$9
+shift 9   # what is left is the command that opens Snip
+old=$work/previous
+as_user() {
+  if [ "$(id -u)" = 0 ] && [ "$uid" != 0 ]; then launchctl asuser "$uid" sudo -u "#$uid" "$@"; else "$@"; fi
+}
+say() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" | as_user tee -a "$log" >/dev/null; }
+# The DNS filter runs from the app too. It runs as the user, and the system
+# starts it again (from the app that is in place now) as soon as it stops.
+restart_dns() { pkill -TERM -U "$uid" -f "^$pattern --dns-service" || true; }
+finish() { if [ -d "$app" ]; then rm -rf "$work"; fi; exit "$1"; }
+
+i=0
+while kill -0 "$pid" 2>/dev/null; do
+  if [ $i -ge 240 ]; then say "Snip didn't quit; nothing was changed"; finish 1; fi
+  sleep 0.25; i=$((i+1))
+done
+
+say "Updating $app to $version"
+owner=$(stat -f %u:%g "$app")
+if ! mv "$app" "$old"; then
+  say "The old app couldn't be moved; nothing was changed"; as_user "$@"; finish 1
+fi
+if ! mv "$new" "$app"; then
+  say "The new app couldn't be put in place; putting the old one back"
+  rm -rf "$app"; mv "$old" "$app"; as_user "$@"; finish 1
+fi
+if [ "$(id -u)" = 0 ]; then chown -R -h -P "$owner" "$app"; fi
+xattr -dr com.apple.quarantine "$app" 2>/dev/null
+restart_dns
+as_user "$@" || say "Opening the new version failed"
+
+i=0
+while [ $i -lt "$((${SNIP_START_SECONDS:-30} * 4))" ]; do
+  if [ "$(cat "$marker" 2>/dev/null)" = "$version" ]; then
+    say "Snip $version started"; rm -f "$marker"; finish 0
+  fi
+  sleep 0.25; i=$((i+1))
+done
+
+say "Snip $version didn't start; putting the old version back"
+pkill -KILL -U "$uid" -f "^$pattern" || true
+sleep 0.5
+if mv "$app" "$work/failed" && mv "$old" "$app"; then
+  restart_dns; as_user "$@"; finish 1
+fi
+say "The old version couldn't be put back. It is in $old"
+exit 1
+"""
+
+
+def pattern_quote(text: str) -> str:
+    """Escape `text` for pkill -f (an extended regular expression)."""
+    return re.sub(r"([][().*+?{}|^$\\])", r"\\\1", text)
+
+
+def check_bundle(app: Path, version: str) -> None:
+    """Refuse an app that isn't a complete, intact Snip.app of this version."""
+    try:
+        with open(app / "Contents" / "Info.plist", "rb") as f:
+            info = plistlib.load(f)
+    except Exception as exc:  # noqa: BLE001 (missing or damaged)
+        raise updater.UpdateError("The download doesn't contain Snip.app. Nothing was installed.") from exc
+    if info.get("CFBundleIdentifier") != BUNDLE_ID or info.get("CFBundleShortVersionString") != version:
+        raise updater.UpdateError(f"The download isn't Snip {version}. Nothing was installed.")
+    r = subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], capture_output=True, text=True)
+    if r.returncode != 0:
+        log.error("codesign: %s", r.stderr.strip())
+        raise updater.UpdateError("The new app's signature is damaged. Nothing was installed.")
 
 
 # ---- DNS filter helpers -------------------------------------------------------
@@ -449,6 +538,60 @@ class MacPlatform(Platform):
     def native_host_manifest_dirs(self) -> list[Path]:
         base = Path.home() / "Library" / "Application Support"
         return [base / b / "NativeMessagingHosts" for b in BROWSER_DIRS if (base / b).is_dir()]
+
+    # ---- updates -------------------------------------------------------------
+    update_kind = "macos"
+
+    def app_bundle(self) -> Path | None:
+        """The Snip.app this process runs from (None from source)."""
+        if not getattr(sys, "frozen", False):
+            return None
+        return next((x for x in Path(sys.executable).parents if x.suffix == ".app"), None)
+
+    def update_blocker(self) -> str | None:
+        app = self.app_bundle()
+        if app is None:
+            return "This copy of Snip runs from its source code, so update it with git."
+        if "AppTranslocation" in app.parts or str(app).startswith("/Volumes/"):
+            return "Move Snip to the Applications folder first, then open it from there."
+        if platform.machine() != "arm64":
+            return "The download is for Macs with an Apple chip. On this Mac, build the new version yourself."
+        return None
+
+    def open_command(self, app: Path) -> list[str]:
+        return ["open", "-n", str(app)]
+
+    def install_update(self, download: Path, version: str) -> None:
+        app = self.app_bundle()
+        work = Path(tempfile.mkdtemp(prefix="snip-install-"))  # only this user can open it
+        try:
+            unzip = subprocess.run(["ditto", "-x", "-k", str(download), str(work / "new")],
+                                   capture_output=True, text=True)
+            if unzip.returncode != 0:
+                raise updater.UpdateError(f"The download couldn't be unpacked. ({unzip.stderr.strip()})")
+            new = work / "new" / "Snip.app"
+            check_bundle(new, version)
+            args = ["/bin/sh", "-c", UPDATE_HELPER, "snip-update", str(os.getpid()), str(app), str(new), str(work),
+                    str(self.data_dir() / updater.STARTED_FILE), version, str(os.getuid()),
+                    str(self.log_dir() / "update.log"), pattern_quote(str(app / "Contents" / "MacOS" / "Snip")),
+                    *self.open_command(app)]
+            if self.can_swap(app):
+                subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True, cwd="/")
+            else:
+                run_as_admin(f"cd /; {shlex.join(args)} >/dev/null 2>&1 </dev/null &",
+                             f"Snip wants to install version {version} in {app.parent}.")
+        except HostsWriteError as exc:
+            shutil.rmtree(work, ignore_errors=True)
+            raise updater.UpdateError(f"macOS didn't allow the update. ({exc})") from exc
+        except BaseException:
+            shutil.rmtree(work, ignore_errors=True)
+            raise
+
+    @staticmethod
+    def can_swap(app: Path) -> bool:
+        """May this user replace the app without the administrator password?"""
+        return os.access(app.parent, os.W_OK) and os.access(app, os.W_OK) and app.stat().st_uid == os.getuid()
 
     # ---- fonts / window / tray ---------------------------------------------
     _scroll_monitor = None
