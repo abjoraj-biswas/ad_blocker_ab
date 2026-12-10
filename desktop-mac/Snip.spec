@@ -6,9 +6,18 @@
 # Bundles this folder's code + everything in ../desktop-shared (code and
 # assets), so the .app is fully self-contained.
 import os
+import sys
+from pathlib import Path
 
 HERE = os.path.abspath(SPECPATH)
 SHARED = os.path.join(HERE, '..', 'desktop-shared')
+EXTENSION = os.path.join(HERE, '..', 'chrome-extension')
+
+# The Chrome extension, for "Install" in Settings → Updates.
+sys.path.insert(0, SHARED)
+from extension_files import shipped_files
+extension = [(os.path.join(EXTENSION, f), os.path.join('chrome-extension', os.path.dirname(f)))
+             for f in shipped_files(Path(EXTENSION))]
 
 a = Analysis(
     ['main.py'],
@@ -17,10 +26,10 @@ a = Analysis(
     datas=[
         (os.path.join(SHARED, 'assets'), 'assets'),   # fonts, mark.png, icon.png
         (os.path.join(HERE, 'assets'), 'assets'),     # menubar.png
-    ],
+    ] + extension,
     # Imported at runtime only: the pystray backend and the menu bar module.
     hiddenimports=['pystray._darwin', 'menubar', 'status_icon', 'stats', 'stats_ui', 'widgets', 'render', 'scrolling', 'quick_panel', 'legacy', 'migration',
-                   'dns_filter', 'dns_service', 'native_host', 'sqlite3'],
+                   'dns_filter', 'dns_service', 'native_host', 'sqlite3', 'updater', 'update_ui', 'extension_files', 'certifi'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -65,8 +74,8 @@ app = BUNDLE(
     info_plist={
         'CFBundleName': 'Snip',
         'CFBundleDisplayName': 'Snip',
-        'CFBundleShortVersionString': '1.4.0',
-        'CFBundleVersion': '1.4.0',
+        'CFBundleShortVersionString': '1.5.0',
+        'CFBundleVersion': '1.5.0',
         'NSHumanReadableCopyright': 'Snip: cut out ads and trackers.',
         'NSHighResolutionCapable': True,
     },

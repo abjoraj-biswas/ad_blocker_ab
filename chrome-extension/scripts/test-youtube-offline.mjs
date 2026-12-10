@@ -75,7 +75,8 @@ const { chromium } = await loadPlaywright();
 const profile = mkdtempSync(path.join(tmpdir(), 'snip-yt-offline-'));
 const context = await chromium.launchPersistentContext(profile, {
   headless: false,
-  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`]
+  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`,
+    '--host-resolver-rules=MAP * ~NOTFOUND']
 });
 
 try {

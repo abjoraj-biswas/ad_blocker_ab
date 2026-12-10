@@ -411,6 +411,11 @@ class PillButton(Clickable):
         self.resized()
         self._start()
 
+    def set_text(self, text: str) -> None:
+        self._text = text
+        self.resized()
+        self._draw()
+
     def _content(self) -> int:
         return (self.measure(self._text, self.tkfont(self._size, self._weight))
                 + (self.px(18) + self.px(8) if self._icon else 0))

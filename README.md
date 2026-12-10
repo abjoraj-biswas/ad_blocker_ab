@@ -1,7 +1,7 @@
 # Snip
 
 **Snip: cut out ads and trackers.** A personal ad blocker: a Chrome extension plus a desktop
-app for **macOS** and **Windows**. **Current version: 1.4.0** (extension and apps).
+app for **macOS** and **Windows**. **Current version: 1.5.0** (extension and apps).
 
 ## Download
 
@@ -58,7 +58,10 @@ adblocker/
                         stats_ui.py       the Statistics page
                         dns_filter.py     the local DNS filter (counts every blocked lookup)
                         dns_service.py    runs the DNS filter as a background service
-                        native_host.py    receives the Chrome extension's counts
+                        native_host.py    the Chrome bridge: counts, backups, extension updates
+                        updater.py        finds, downloads and checks new versions; data backups
+                        update_ui.py      the update banners and Settings → Updates
+                        extension_files.py  the extension's permanent folder
                         status_icon.py, single_instance.py, iconkit.py
                         assets/           fonts, mark.png, icon.png
                         tests/            run on any OS
@@ -81,9 +84,9 @@ self-contained.
 Use both. The hosts file can only block whole domains, so it can't touch ads served from the
 same domain as the content (YouTube, for example). The extension covers that.
 
-There are no analytics, no accounts and no outside servers. The only network requests are
-the blocklist downloads, and those happen only when you ask for them (or every 7 days, if you
-turn that on in the desktop app). The DNS filter, if you turn it on, passes your normal
+There are no analytics and no accounts. The only network requests are the blocklist downloads
+(when you ask for them, or every 7 days if you turn that on in the desktop app) and the check for
+a new version of Snip on GitHub (once a day; can be switched off). The DNS filter, if you turn it on, passes your normal
 lookups on to the DNS server your network already uses, exactly as before.
 
 ## Design: one theme for both apps
@@ -127,7 +130,10 @@ Reload the extension and restart the app (or rebuild the .app). Don't edit `toke
 
 1. Open **`chrome://extensions`** in Chrome.
 2. Turn on **Developer mode** (top-right switch).
-3. Click **Load unpacked** and select the **`adblocker/chrome-extension`** folder.
+3. Click **Load unpacked** and select the **`adblocker/chrome-extension`** folder (for working on
+   Snip), or the permanent folder from the desktop app's **Settings → Updates → Chrome extension**
+   (for using it; only this copy can update itself, see section 8). Both have the same ID, so you
+   can switch between them and keep the data. Leave Developer mode on: Chrome needs it.
 4. Pin it: click the puzzle-piece icon in the toolbar, then the pin next to **Snip**.
 
 After you edit any extension file, press the **↻ reload** button on its card in `chrome://extensions`.
@@ -184,7 +190,11 @@ After you edit any extension file, press the **↻ reload** button on its card i
 the extension always has the same ID (`jejkcfepcpnlbioppnkpbcbdplpndlef`). The desktop app
 only accepts counts from that ID. Chrome treats it as a **new** extension, so its settings and
 counters start fresh. Before you reload it, open the old one's **Options → Export** and import
-the file afterwards.
+the file afterwards. (This is only about copies from before 1.1.0, which had no `key`.)
+
+**Never change the `key`:** another key is another ID, and for Chrome that's another extension
+without the user's data. `validate.js` checks it. Its private half was not kept. It's only
+needed to pack a `.crx` file with this ID, not to load or update the folder.
 
 ### Rebuild the rules or icons (optional, needs Node 18+)
 
@@ -206,6 +216,8 @@ node scripts/validate.js                # check manifest + rules before loading
 ```bash
 cd adblocker/chrome-extension
 node scripts/test-stats.mjs                          # dates, history, number formatting
+node scripts/test-transfer.mjs                       # versions, backups, merging without double counting
+npx -y -p playwright node scripts/test-update.mjs    # updating and moving, end to end, with a fake GitHub
 npx -y -p playwright node scripts/test-options.mjs   # screenshots + behaviour, no network
 ```
 
@@ -589,6 +601,14 @@ Run each folder separately (both apps have a `main.py`, so one combined run woul
   saved settings never overwritten with `127.0.0.1`, the LaunchDaemon, and the Chrome bridge
   run end to end the way Chrome starts it.
 
+- **Updates** (a fake GitHub on this computer): version order, asset names, missing files,
+  checksums (good, wrong, missing), ETag and rate limits, interrupted downloads, foreign
+  redirects, data backups and pruning. **macOS:** the real helper script with real signed apps in
+  a temp "Applications" folder, also a version that doesn't start. **Windows:** a mocked
+  installer, and that `Snip.iss` never touches the data folders. **Extension folder:** replacing,
+  putting back, git folders refused. Settings, statistics and the hosts file must be identical
+  before and after.
+
 Try either app on a **copy** of the hosts file (no password or admin needed):
 
 ```bash
@@ -618,7 +638,8 @@ The example is 1.5.0.
    ```
 2. **Write about it:** add `## [1.5.0] - <date>` to `CHANGELOG.md`, write
    `release/RELEASE_NOTES_v1.5.0.md` (copy the last one, and change the version in its links), and
-   put the screenshots in `release/screenshots/v1.5.0/`. Keep the `<!-- checksums -->` line: the
+   put the screenshots in `release/screenshots/v1.5.0/`. Write each paragraph of the notes on one
+   line, because GitHub shows every line break in release notes. Keep the `<!-- checksums -->` line: the
    workflow replaces it with the real checksums. Check everything:
 
    ```bash
@@ -641,6 +662,47 @@ The example is 1.5.0.
 If the workflow fails because of a hiccup, re-run it (*Re-run failed jobs*): it updates the draft,
 and never touches a published release. If the code needs a fix, release it as the next patch
 version instead of moving the tag.
+
+---
+
+## 8. Updates
+
+Everything comes from the [releases](https://github.com/abjoraj-biswas/snip/releases) of this
+repository. A release counts once it's **published** (not as a draft), its tag looks like `v1.5.0`,
+and it has the files `release.yml` makes, including `SHA256SUMS.txt`. Prereleases are only offered
+in the desktop app, with **Beta updates** on. If the repository is renamed, copies that are already
+installed no longer find updates.
+
+**Checking:** `GET api.github.com/repos/abjoraj-biswas/snip/releases/latest`, at most once a day by
+itself, with an ETag; "too many requests" answers are respected. **Downloading:** only from this
+repository's release addresses and GitHub's file servers (`objects.` and
+`release-assets.githubusercontent.com`). A file whose SHA-256 isn't the one in `SHA256SUMS.txt`
+is deleted and never used. The checksums come from the same release, so they protect against damaged
+and swapped downloads, not against someone who can publish releases here.
+
+**Desktop app:** first a copy of `settings.json`, `stats.db`, the blocklist cache and the saved
+DNS settings goes to `pre-update-<old>-to-<new>-<time>` in the data folder (the last 3 are kept).
+The data itself, the hosts file and the DNS settings aren't touched.
+
+- *macOS:* the new app is unpacked with `ditto`, and its version and signature are checked. A helper
+  waits until Snip has quit, swaps the apps and opens the new one. If it doesn't report back
+  within 30 seconds, the old app is put back. It only asks for the password if the app's folder
+  isn't writable. Log: `~/Library/Logs/Snip/update.log`.
+- *Windows:* the installer runs silently over the current version (one UAC prompt) and opens Snip
+  again. The portable version points to the release page instead.
+
+**Chrome extension:** an extension can't change its own files, so the desktop app does it over the
+Chrome bridge. The window doesn't have to be open.
+
+| What | Where |
+|---|---|
+| Permanent folder | macOS `~/Library/Application Support/Snip/extension`, Windows `%LOCALAPPDATA%\Snip\extension` |
+| Backups of the extension's data and old files | `extension-backups` in the data folder |
+
+"Update now" saves the extension's data, downloads and checks the zip, copies the old files,
+replaces them and reloads the extension. Afterwards it compares the data with the backup and puts
+back anything that is missing. A folder in a git project is never changed. Without the app, the
+About tab shows how to update by hand.
 
 ---
 

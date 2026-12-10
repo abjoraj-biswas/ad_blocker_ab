@@ -11,9 +11,18 @@
 # Bundles this folder's code + everything in ..\desktop-shared (code and
 # assets), so the app is fully self-contained.
 import os
+import sys
+from pathlib import Path
 
 HERE = os.path.abspath(SPECPATH)
 SHARED = os.path.join(HERE, '..', 'desktop-shared')
+EXTENSION = os.path.join(HERE, '..', 'chrome-extension')
+
+# The Chrome extension, for "Install" in Settings → Updates.
+sys.path.insert(0, SHARED)
+from extension_files import shipped_files
+extension = [(os.path.join(EXTENSION, f), os.path.join('chrome-extension', os.path.dirname(f)))
+             for f in shipped_files(Path(EXTENSION))]
 
 a = Analysis(
     ['main.py'],
@@ -23,9 +32,9 @@ a = Analysis(
         (os.path.join(SHARED, 'assets'), 'assets'),   # fonts, mark.png, icon.png
         (os.path.join(HERE, 'assets'), 'assets'),     # tray.png
         (os.path.join(HERE, 'icon.ico'), '.'),        # window/taskbar icon
-    ],
+    ] + extension,
     hiddenimports=['pystray._win32', 'tray', 'status_icon', 'stats', 'stats_ui', 'widgets', 'render', 'scrolling', 'quick_panel',
-                   'dns_filter', 'dns_service', 'native_host', 'sqlite3',
+                   'dns_filter', 'dns_service', 'native_host', 'sqlite3', 'updater', 'update_ui', 'extension_files', 'certifi',
                    'legacy', 'migration'],
     hookspath=[],
     hooksconfig={},

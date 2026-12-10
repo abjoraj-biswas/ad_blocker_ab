@@ -36,9 +36,11 @@ import theme as T
 import hosts_manager
 import migration
 import platform_base
+import updater
 import widgets as W
 from controller import Controller
 from quick_panel import QuickPanel
+from update_ui import Updates
 from widgets import Card, PillButton, WrapLabel, display_font, font
 
 log = logging.getLogger(__name__)
@@ -64,6 +66,8 @@ def friendly_error(exc: BaseException) -> tuple[str, str]:
     log_hint = f"\n\nDetails are in the log:\n{P.log_file()}"
     if isinstance(exc, platform_base.PrivilegeCancelled):
         return "Cancelled", P.cancelled_message
+    if isinstance(exc, updater.UpdateError):
+        return "Snip wasn't updated", str(exc)
     specific = P.friendly_error(exc)
     if specific:
         title, msg = specific
@@ -169,6 +173,7 @@ class App(ctk.CTk):
         self.current_page = "Dashboard"
         self.milestone_text = ""
         self.recorder = None
+        self.updates = Updates(self)
 
         self.title("Snip")
         self.geometry(f"{A['window_width']}x{A['window_height']}")
@@ -189,6 +194,7 @@ class App(ctk.CTk):
         self.after(100, self._poll_queue)
         self.after(4000, self._auto_update_check)
         self._start_statistics()
+        self.updates.start()
         if not start_hidden:
             self.after(900, self._old_app_notice)
 
@@ -380,6 +386,7 @@ class App(ctk.CTk):
         self._dash = page
         self.power = W.PowerButton(page, self._on_power, hidden=self.P.app_hidden)
         self.power.pack()
+        self.updates.build_banner(page, before=self.power)
         self.status_title = ctk.CTkLabel(page, text="", font=display_font(A["font_status"]), height=36)
         self.status_title.pack()
         self.status_pill = W.Pill(page, height=31, pad=15, size=A["font_pill"])
@@ -448,6 +455,7 @@ class App(ctk.CTk):
         self.stats_card.set(1, f"{st['blocked_count']:,}")
         self.stats_card.set(2, relative_time(st["last_update"]))
         self._show_warning(st["error"] or "")
+        self.updates.refresh()
         self._update_counts()
         if self.menubar:
             self.menubar.refresh()
@@ -574,7 +582,7 @@ class App(ctk.CTk):
 
     # -------------------------------------------------------------- settings
     def _build_settings(self, page):
-        heading(page, "Settings", "Startup, blocking method, statistics and recovery.")
+        heading(page, "Settings", "Startup, updates, blocking method, statistics and recovery.")
         s = self.ctrl.settings
         card = self._group(page, "General", first=True)
         self.login_switch = self._row(
@@ -585,6 +593,8 @@ class App(ctk.CTk):
         self.theme_seg = self._row(card, "Appearance", "Match the system, or always use light or dark.",
                                    lambda m: W.Segmented(m, list(APPEARANCE.values()), self._on_theme))
         self.theme_seg.set(APPEARANCE.get(s.get("theme", "system"), "System"))
+
+        self.updates.build_settings(page)
 
         card = self._group(page, "Blocking")
         self.method_seg = self._row(card, "Blocking method", "",
@@ -864,8 +874,7 @@ class App(ctk.CTk):
             self._say(label)
         else:
             self.progress.pack_forget()
-        if self.panel:
-            self.panel.refresh()
+        self.updates.refresh()
 
     def _done(self, msg: str):
         self._say(msg, brief=True)
@@ -892,8 +901,8 @@ class App(ctk.CTk):
         else:
             self.quit_app()
 
-    def quit_app(self):
-        if self._busy and not messagebox.askyesno(
+    def quit_app(self, force: bool = False):
+        if self._busy and not force and not messagebox.askyesno(
                 "Quit Snip?", "A task is still running. Quit anyway? "
                                      "(The hosts file is only replaced in one atomic step, so it "
                                      "won't be left half-written.)"):

@@ -12,13 +12,18 @@
  *  - rules/youtube.json: valid rules that block YouTube's ad endpoints and
  *    never match video playback (googlevideo.com) or the youtubei API
  *  - content/youtube-main.js runs in the page's MAIN world at document_start
+ *  - the "key" gives the ID that the desktop app expects (another ID would be
+ *    another extension for Chrome, without the user's data), updates come from
+ *    Snip's own releases, and no private key is in the folder
  *  - the EasyList line parser behaves as expected
  * Exits with code 1 if anything fails.
  */
-import { readFileSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { parseFilterLine, collapseDomains } from './build-rules.js';
+import { LATEST_URL } from '../lib/release.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -81,6 +86,18 @@ if (manifest) {
     checkFile(r.path, 'ruleset');
   }
 }
+
+// --- updates -----------------------------------------------------------------
+if (manifest) {
+  const digest = createHash('sha256').update(Buffer.from(manifest.key || '', 'base64')).digest('hex').slice(0, 32);
+  const id = [...digest].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join('');
+  const shared = readFileSync(path.join(ROOT, '..', 'desktop-shared', 'extension_files.py'), 'utf8');
+  if (!shared.includes(`EXTENSION_ID = "${id}"`)) fail(`the "key" gives the ID ${id}, which the desktop app doesn't know. Never change the key.`);
+  if (!/^\d+\.\d+\.\d+$/.test(manifest.version)) fail('version must look like 1.5.0');
+  for (const p of ['alarms', 'storage', 'nativeMessaging']) if (!manifest.permissions?.includes(p)) fail(`missing ${p} permission`);
+}
+if (LATEST_URL !== 'https://api.github.com/repos/abjoraj-biswas/snip/releases/latest') fail(`unexpected update address ${LATEST_URL}`);
+for (const f of readdirSync(ROOT, { recursive: true })) if (/\.pem$/.test(f)) fail(`${f}: private keys don't belong here`);
 
 // --- rulesets ----------------------------------------------------------------
 /** Checks one ruleset file; returns the rules (or null) and the domains seen. */
@@ -258,6 +275,7 @@ if (errors.length) {
   process.exit(1);
 }
 console.log(`✓ manifest.json OK (MV3, all referenced files exist)`);
+console.log(`✓ updates OK (fixed extension ID, Snip's own releases)`);
 console.log(`✓ rules.json OK (${rules.length} rules, unique IDs, valid resourceTypes, < ${MAX_STATIC_RULES})`);
 console.log(`✓ youtube.json OK (${yt.length} rules; ad endpoints blocked, videoplayback and youtubei API never)`);
 console.log('✓ EasyList parser self-test OK');

@@ -2,15 +2,26 @@
 native_host.py: the Chrome bridge. Chrome starts this program (it's
 Snip itself, in "native messaging host" mode) whenever the extension
 sends its blocked-request counts, and the counts go straight into stats.db.
+It also updates the extension's files, which Chrome doesn't let the extension
+do itself. The window doesn't have to be open for any of this.
 
 Protocol (Chrome native messaging): each message is 4 bytes of length
 (native byte order) followed by UTF-8 JSON, on stdin; replies go to stdout
-the same way. Nothing ever leaves this computer.
+the same way. Nothing ever leaves this computer. (extension_update downloads
+the new version from GitHub.)
 
     {"type": "ping"}                                   -> {"ok": true, ...}
     {"type": "counts", "batch_id": "<uuid>",
      "hour": "2026-12-09 14", "domains": {"ads.example.com": 3, ...}}
                                                        -> {"ok": true, "recorded": true}
+
+    {"type": "extension_info"}      -> "extension": {path, installed, version, token}
+    {"type": "extension_install", "version": "1.5.0"}  put a copy in the permanent folder
+    {"type": "extension_show"}                         open that folder
+    {"type": "extension_update", "version": "1.6.0"}   download, check, replace the files;
+                                                       sends {"progress": 0..1} on the way
+    {"type": "backup_put" | "backup_get" | "backup_claim", …}   a full copy of the
+                                    extension's data (extension_files.StorageBackups)
 
 A batch id that was already recorded is acknowledged but not counted again
 ("recorded": false), so the extension can safely retry.
@@ -26,13 +37,19 @@ import logging
 import re
 import struct
 import sys
+import tempfile
 from datetime import datetime, timedelta
-from typing import BinaryIO
+from pathlib import Path
+from typing import BinaryIO, Callable
+
+import extension_files
+import platform_base
+import updater
 
 HOST_NAME = "com.snip.stats"
 # Fixed by the "key" in chrome-extension/manifest.json (only the public key
 # is in the repo). tests/test_native_host.py checks the two stay in sync.
-EXTENSION_ID = "jejkcfepcpnlbioppnkpbcbdplpndlef"
+EXTENSION_ID = extension_files.EXTENSION_ID
 ALLOWED_ORIGINS = [f"chrome-extension://{EXTENSION_ID}/"]
 MAX_MESSAGE = 1024 * 1024  # Chrome's limit for messages sent to a host
 MAX_COUNT = 1_000_000      # per domain per batch: anything above is nonsense
@@ -102,10 +119,49 @@ def parse_counts(msg: dict, now: datetime) -> tuple[str, datetime, dict[str, int
     return batch_id, when.replace(minute=30), clean
 
 
-def handle(msg: dict, db) -> dict:
+def make_updater(p) -> updater.Updater:
+    # Its own state and temp folder: the window may be updating the app right now.
+    return updater.Updater(p.data_dir() / extension_files.BACKUPS,
+                           temp=Path(tempfile.gettempdir()) / "snip-extension-update")
+
+
+def handle_extension(kind: str, msg: dict, p, send: Callable[[dict], None]) -> dict:
+    """The messages about the extension's own files and data."""
+    ext = extension_files.InstalledExtension(p)
+    if kind.startswith("backup_"):
+        store = extension_files.StorageBackups(ext.backups)
+        action = {"backup_put": store.put, "backup_get": store.get, "backup_claim": store.claim}[kind]
+        return {"ok": True, **action(msg)}
+    version = msg.get("version")
+    if version is not None and updater.version_key(version) is None:
+        raise ValueError("bad version")
+    if kind == "extension_install":
+        ext.install_bundled(at_least=version)
+    elif kind == "extension_show":
+        p.open_path(ext.folder)
+    elif kind == "extension_update":
+        shown = -1
+
+        def progress(frac: float, _text: str = "") -> None:
+            nonlocal shown
+            if int(frac * 50) != shown:
+                shown = int(frac * 50)
+                send({"progress": round(frac, 3)})
+        ext.update(make_updater(p), version, progress)
+    return {"ok": True, "app_version": platform_base.APP_VERSION, "extension": ext.info()}
+
+
+EXTENSION_MESSAGES = {"extension_info", "extension_install", "extension_show", "extension_update",
+                      "backup_put", "backup_get", "backup_claim"}
+
+
+def handle(msg: dict, db, send: Callable[[dict], None] = lambda m: None) -> dict:
     kind = msg.get("type") if isinstance(msg, dict) else None
     if kind == "ping":
-        return {"ok": True, "app": "Snip", "total_blocked": db.lifetime()["total_blocked"]}
+        return {"ok": True, "app": "Snip", "version": platform_base.APP_VERSION,
+                "total_blocked": db.lifetime()["total_blocked"]}
+    if isinstance(kind, str) and kind in EXTENSION_MESSAGES:
+        return handle_extension(kind, msg, platform_base.current(), send)
     if kind == "counts":
         batch_id, when, domains = parse_counts(msg, db.now())
         recorded = db.record(chrome=domains, when=when, batch_id=batch_id)
@@ -124,8 +180,8 @@ def serve(db, stdin: BinaryIO, stdout: BinaryIO) -> int:
         if msg is None:
             return 0
         try:
-            reply = handle(msg, db)
-        except ValueError as exc:
+            reply = handle(msg, db, lambda m: write_message(stdout, m))
+        except (ValueError, updater.UpdateError) as exc:
             reply = {"ok": False, "error": str(exc)}
         except Exception as exc:  # noqa: BLE001 (report, never crash silently)
             log.exception("Native host failed")

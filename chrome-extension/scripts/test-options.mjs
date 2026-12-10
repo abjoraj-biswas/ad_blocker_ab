@@ -61,7 +61,20 @@ const EMPTY = {
   ...FULL, enabled: false, allowlist: [], customBlock: [], allowlistDates: {}, customBlockDates: {},
   totalBlocked: 0, youtubeBlocked: 0, blockedToday: 0, pageBlocked: null, pageHost: null
 };
-const TABS = ['allowlist', 'custom', 'stats', 'backup'];
+const TABS = ['allowlist', 'custom', 'stats', 'backup', 'about'];
+const ABOUT = {
+  version: '1.5.0', auto: true, checking: false, checkedAt: Date.parse('2026-12-09T11:55:00Z'), available: '1.6.0', offered: '1.6.0',
+  release: { version: '1.6.0', notes: `Faster updates\n\n${'• Something that is new in this version of Snip, in one or two lines\n'.repeat(14)}` },
+  page: 'https://github.com/abjoraj-biswas/snip/releases/tag/v1.6.0', installed: true, note: '', running: null, problem: null
+};
+// The About tab in other situations: [name, changes]
+const ABOUT_STATES = [
+  ['newest', { available: null, offered: null, note: 'Updated to 1.5.0. Your lists, settings and statistics were kept.' }],
+  ['updating', { running: { step: 'Downloading Snip 1.6.0…', progress: 0.4 } }],
+  ['move', { installed: false, available: null, offered: null, release: null }],
+  ['manual', { installed: false, problem: { manual: true,
+    text: 'The Snip app isn\'t installed on this computer, or can\'t be started. So this update has to be done by hand: the steps are below.' } }]
+];
 
 /** `count` days of made-up history up to 9 Dec 2026, the same every time. */
 function demoHistory(count) {
@@ -77,7 +90,7 @@ const badText = (page) => page.evaluate(() =>
   document.documentElement.outerHTML.match(/.{0,40}(NaN|Invalid Date|undefined|\bnull\b|Infinity).{0,20}/)?.[0] || '');
 
 /** Opens the options page with a mocked chrome API (served from a fake website). */
-async function mockPage(browser, { state, history, width = 1100, height = 720, scheme = 'light', motion = 'reduce', oldWorker = false }) {
+async function mockPage(browser, { state, history, width = 1100, height = 720, scheme = 'light', motion = 'reduce', oldWorker = false, about = {} }) {
   const page = await browser.newPage({
     viewport: { width, height }, colorScheme: scheme, deviceScaleFactor: 2, reducedMotion: motion, locale: 'en-US'
   });
@@ -85,12 +98,14 @@ async function mockPage(browser, { state, history, width = 1100, height = 720, s
   await page.route('http://snip.test/**', (route) =>
     route.fulfill({ path: path.join(EXT, decodeURIComponent(new URL(route.request().url()).pathname)) }));
   await page.clock.setFixedTime(new Date('2026-12-09T12:00:00Z'));
-  await page.addInitScript(([s, h, old]) => {
+  await page.addInitScript(([s, h, old, a]) => {
     window.chrome = { runtime: { sendMessage: async ({ type }) => {
+      if (type === 'getUpdateState') return old ? undefined : { ok: true, result: a };
+      if (type === 'prepareMove') return { ok: true, result: { path: '/Users/someone/Library/Application Support/Snip/extension' } };
       if (type !== 'getHistory') return { ok: true, result: s };
       return old ? undefined : { ok: true, result: { today: '2026-12-09', history: h } };
     } } };
-  }, [state, history, oldWorker]);
+  }, [state, history, oldWorker, { ...ABOUT, ...about }]);
   return page;
 }
 const openMock = async (page, tab) => {
@@ -116,6 +131,23 @@ mkdirSync(path.join(SHOTS, 'stats'), { recursive: true });
         if (bad) check(`${tab}${suffix}-${scheme} has no NaN, undefined…`, false, bad);
       }
       await page.close();
+    }
+
+    mkdirSync(path.join(SHOTS, 'about'), { recursive: true });
+    for (const [name, about] of ABOUT_STATES) {
+      for (const width of [1100, 480]) {
+        const page = await mockPage(browser, { state: FULL, history: {}, scheme, about, width });
+        await openMock(page, 'about');
+        if (name === 'move') {
+          await page.click('#moveBtn');
+          await page.waitForSelector('#moveSteps:not([hidden])');
+          await page.waitForTimeout(250);
+        }
+        await page.screenshot({ path: path.join(SHOTS, 'about', `${name}-${width}-${scheme}.png`), fullPage: true });
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        check(`about ${name} at ${width}px (${scheme}): fits, and no NaN or undefined`, wide <= 0 && !await badText(page), [wide, await badText(page)]);
+        await page.close();
+      }
     }
 
     // The chart: fresh install, first day, 7 days, 30 days, 12 months, tooltip
@@ -156,7 +188,7 @@ mkdirSync(path.join(SHOTS, 'stats'), { recursive: true });
     }).map((e) => `${e.id || e.className}: ${e.textContent.trim()}`));
   const BIG = 1234567;
   for (const scheme of ['light', 'dark']) {
-    for (const [name, change] of [['on', {}], ['paused', { paused: true }], ['off', { enabled: false }],
+    for (const [name, change] of [['on', {}], ['update', { update: '1.10.12' }], ['paused', { paused: true }], ['off', { enabled: false }],
       ['long', { pageBlocked: 12345, totalBlocked: BIG }], ['longer', { pageBlocked: 12345, totalBlocked: 1234567890 }]]) {
       const page = await mockPage(browser, { width: 320, height: 100, scheme, history: {},
         state: { enabled: true, paused: false, host: 'timesofindia.com', pageBlocked: 47, totalBlocked: 18342, ...change } });
@@ -249,10 +281,12 @@ mkdirSync(path.join(SHOTS, 'stats'), { recursive: true });
 const profile = mkdtempSync(path.join(tmpdir(), 'snip-options-'));
 const ctx = await chromium.launchPersistentContext(profile, {
   channel: 'chromium', headless: true, acceptDownloads: true,
-  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`]
+  // No real network: the websites below are made up, and GitHub can't be reached.
+  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, '--host-resolver-rules=MAP * ~NOTFOUND']
 });
 try {
   await ctx.route(/^https?:/, (r) => r.fulfill({ contentType: 'text/html', body: '<title>x</title>hello' }));
+  await ctx.route('https://api.github.com/**', (r) => r.abort());
   const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
   const base = `chrome-extension://${new URL(worker.url()).host}`;
   const site = ctx.pages()[0] || await ctx.newPage();
@@ -452,11 +486,20 @@ try {
   await isTab('arrow + Enter', 'stats', 'Stats');
   await page.keyboard.press('End');
   await page.keyboard.press('Space');
-  await isTab('End + Space', 'backup', 'Backup');
+  await isTab('End + Space', 'about', 'About');
+  check('offline: no version found, no error, only one automatic try', same(await page.evaluate(async () => {
+    const { result } = await chrome.runtime.sendMessage({ type: 'getUpdateState' });
+    return [result.available, result.checkedAt, result.problem];
+  }), [null, null, null]) && !!(await stored('update')).update.triedAt);
+  await page.click('#checkBtn');
+  check('offline: "Check for updates" says so', await toastIs('Couldn\'t reach GitHub'));
+  await page.uncheck('#autoCheck');
+  await page.waitForTimeout(100);
+  check('automatic checks can be switched off', (await stored('autoUpdateCheck')).autoUpdateCheck === false);
   await page.goBack();
   await isTab('back', 'stats', 'Stats');
   await page.goForward();
-  await isTab('forward', 'backup', 'Backup');
+  await isTab('forward', 'about', 'About');
   await page.evaluate(() => { location.hash = 'nothing'; });
   check('unknown hash shows the allowlist', same((await shown()).panels, ['allowlist']));
 

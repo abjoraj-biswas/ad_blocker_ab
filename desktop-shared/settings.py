@@ -24,6 +24,9 @@ DEFAULTS: dict = {
     "last_update": None,  # ISO timestamp of the last successful download
     "last_blocked_count": 0,
     "theme": "system",  # window appearance: "system", "light" or "dark"
+    "check_updates": True,  # look for a new version of Snip once a day
+    "beta_updates": False,  # also offer prereleases
+    "update_later": None,  # the version "Later" was chosen for: no banner until the next one
     # "hosts": block via the hosts file (nothing to count except Chrome).
     # "dns": block via the local DNS filter, which counts every blocked lookup.
     "blocking_method": "hosts",

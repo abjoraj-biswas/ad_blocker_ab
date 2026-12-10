@@ -21,6 +21,8 @@ platform_windows.py: Windows implementation of platform_base.Platform.
 * Chrome bridge: SnipHost.exe (a small console exe without the
   admin manifest, so Chrome can start it) registered under
   HKCU\\Software\\<browser>\\NativeMessagingHosts.
+* Updates: the downloaded installer runs silently over the current install.
+  It never touches %APPDATA%\\Snip or %LOCALAPPDATA%\\Snip, and opens Snip again.
 
 Upgrading from MyAdBlocker: its "MyAdBlocker" start-up task is replaced by
 "Snip", and a still-running old copy is found by its mutex.
@@ -41,7 +43,8 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 import legacy
-from platform_base import DnsFilterError, HostsVerifyError, Platform
+import updater
+from platform_base import DnsFilterError, HostsVerifyError, Platform, PrivilegeCancelled
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +70,7 @@ ERROR_SHARING_VIOLATION = 32
 ASFW_ANY = -1
 SW_RESTORE = 9
 SW_SHOWNORMAL = 1
+SE_ERR_ACCESSDENIED = 5  # ShellExecute: the UAC prompt was refused
 DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 DWMWA_USE_IMMERSIVE_DARK_MODE_OLD = 19  # Windows 10 before build 18985
 DWMWA_WINDOW_CORNER_PREFERENCE = 33     # Windows 11
@@ -536,6 +540,36 @@ class WindowsPlatform(Platform):
                 reg.DeleteKey(reg.HKEY_CURRENT_USER, rf"{key}\NativeMessagingHosts\{native_host.HOST_NAME}")
             except OSError:
                 pass
+
+    # ---- updates -------------------------------------------------------------
+    update_kind = "windows"
+    # /NORESTART: without it, /VERYSILENT may restart Windows without asking.
+    INSTALLER_ARGS = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS", "/NORESTART"]
+
+    def extension_dir(self) -> Path:
+        local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        return local / "Snip" / "extension"
+
+    def install_dir(self) -> Path | None:
+        """Where the installer put this copy (None from source or portable)."""
+        folder = Path(sys.executable).parent
+        return folder if getattr(sys, "frozen", False) and (folder / "unins000.exe").exists() else None
+
+    def update_blocker(self) -> str | None:
+        if not getattr(sys, "frozen", False):
+            return "This copy of Snip runs from its source code, so update it with git."
+        if self.install_dir() is None:
+            return "The portable version can't update itself. Download the new one from the release page."
+        return None
+
+    def install_update(self, download: Path, version: str) -> None:
+        # /DIR: the installer doesn't remember a folder the user chose.
+        params = subprocess.list2cmdline([*self.INSTALLER_ARGS, f"/DIR={self.install_dir()}"])
+        rc = self.windll.shell32.ShellExecuteW(None, "runas", str(download), params, None, SW_SHOWNORMAL)
+        if rc == SE_ERR_ACCESSDENIED:
+            raise PrivilegeCancelled("The administrator prompt was refused.")
+        if rc <= 32:
+            raise updater.UpdateError(f"Windows couldn't start the installer (error {rc}). Nothing was changed.")
 
     # ---- single instance ---------------------------------------------------
     def acquire_instance_lock(self) -> bool:
