@@ -18,7 +18,7 @@ const OUT = 'website/css/tokens.css';
 function websiteCss(t) {
   const kebab = (s) => s.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
   const px = (obj, prefix) => Object.entries(obj).filter(([k]) => k !== '$comment')
-    .map(([k, v]) => `  --${prefix}-${kebab(k)}: ${v}px;`);
+    .map(([k, v]) => `  --${prefix}-${kebab(k)}: ${typeof v === 'number' ? `${v}px` : v};`);
   const lines = [
     '  color-scheme: dark;',
     `  --font-display: "${t.font.display}", ${t.font.fallback};`,
