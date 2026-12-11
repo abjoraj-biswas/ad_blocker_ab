@@ -75,8 +75,19 @@ main:focus { outline: none; }
 .hero {
   position: relative;
   display: flex; flex-direction: column; align-items: center; text-align: center;
-  padding-top: 112px; padding-bottom: 48px;
+  padding-top: 72px; padding-bottom: 48px;
 }
+.power { position: relative; width: var(--w-power); height: var(--w-power); display: grid; place-items: center; margin-bottom: 40px; }
+.power::before, .power::after { content: ""; position: absolute; border-radius: 50%; background: var(--c-signal-soft); }
+.power::before { inset: 0; opacity: 0.5; }
+.power::after { inset: var(--w-power-ring); opacity: 0.9; }
+.power-disc {
+  position: relative; z-index: 1;
+  width: var(--w-power-disc); height: var(--w-power-disc); border-radius: 50%;
+  background: var(--c-signal); display: grid; place-items: center;
+  box-shadow: 0 20px 60px -16px rgb(238 75 43 / 0.7);
+}
+.power-disc svg { width: var(--w-power-mark); height: var(--w-power-mark); color: var(--c-on-signal); }
 .news {
   margin: 0 0 20px; display: inline-flex; align-items: center; gap: var(--s-2);
   padding: 6px 14px; border-radius: var(--r-pill);
@@ -254,6 +265,7 @@ main:focus { outline: none; }
 /* ---------------------------------------------------------------- motion
    Exactly as in the design: entrance (.rise), scroll reveal (.rv), loops, hovers. */
 @keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes breathe { 0%, 100% { transform: scale(.94); opacity: .35; } 50% { transform: scale(1.06); opacity: .7; } }
 @keyframes shine { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @keyframes ping { 0% { box-shadow: 0 0 0 0 rgb(238 75 43 / .6); } 80%, 100% { box-shadow: 0 0 0 8px rgb(238 75 43 / 0); } }
 
@@ -268,7 +280,12 @@ main:focus { outline: none; }
 }
 
 /* Loops */
+.power::before { animation: breathe 3.4s ease-in-out infinite; }
 .dot { animation: ping 1.8s ease-out infinite; }
+
+/* Logo disc */
+.power-disc { transition: transform .35s cubic-bezier(.2, .7, .2, 1.4), box-shadow .35s; }
+.power-disc:hover { transform: scale(1.06) rotate(-8deg); box-shadow: 0 24px 80px -12px rgb(238 75 43 / .9); }
 
 /* Buttons */
 .btn { transition: translate .2s cubic-bezier(.2, .7, .2, 1.4), scale .2s, box-shadow .2s, background-color .2s, border-color .2s; }
