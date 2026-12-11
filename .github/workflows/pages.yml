@@ -5,7 +5,7 @@ name: Website (GitHub Pages)
 on:
   push:
     branches: [main]
-    paths: ["website/**", ".github/workflows/pages.yml"]
+    paths: ["website/**", "design/tokens.json", "design/website.json", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -26,10 +26,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Check that the generated tokens are up to date
+      - name: Check that the generated files are up to date
         run: |
           node design/build-website-tokens.js
           git diff --exit-code website/css/tokens.css
+          node design/build-website-meta.js --check
 
       - uses: actions/configure-pages@v6
 

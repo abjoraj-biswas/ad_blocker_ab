@@ -182,6 +182,16 @@ main:focus { outline: none; }
 .platform .btn { margin-top: auto; height: var(--w-button-card); font-size: var(--w-font-text); }
 .platform .btn-primary { font-weight: var(--fw-strong); }
 .platform .btn-outline { font-weight: var(--fw-label); }
+/* Added for the live downloads (not in the static design): file names and sizes, links, a note */
+.platform .file { margin: -4px 0 0; font-size: var(--w-font-pill); line-height: 1.5; color: var(--c-ink-muted); text-align: center; overflow-wrap: anywhere; }
+.platform .file a, .release-links a, .news a { color: var(--c-ink); text-decoration: underline; text-decoration-color: var(--c-line-strong); text-underline-offset: 3px; }
+.platform .file a:hover, .release-links a:hover, .news a:hover { color: var(--c-signal-ink); text-decoration-color: currentColor; }
+.release-links { margin: var(--s-5) 0 0; text-align: center; font-size: var(--fs-body); color: var(--c-ink-muted); }
+.platform-note {
+  margin: -24px auto 32px; max-width: 560px; padding: var(--s-3) var(--s-4); border-radius: var(--r-md);
+  background: var(--c-signal-soft); color: var(--c-ink); text-align: center; font-size: var(--w-font-text); line-height: 1.6;
+}
+[hidden] { display: none !important; }
 
 /* ---------------------------------------------------------------- FAQ */
 .faq { max-width: var(--w-faq-width); padding-top: 96px; padding-bottom: 96px; }
@@ -194,7 +204,7 @@ main:focus { outline: none; }
   cursor: pointer; list-style: none;
 }
 .faq summary::-webkit-details-marker { display: none; }
-.plus { color: var(--c-signal-ink); font-size: 22px; line-height: 1; transition: transform var(--motion-fast); }
+.plus { color: var(--c-signal-ink); font-size: 22px; line-height: 1; transition: transform .35s cubic-bezier(.2, .7, .2, 1.6); }
 .faq details[open] .plus { transform: rotate(45deg); }
 .faq details p { margin: var(--s-3) 0 0; font-size: var(--w-font-text); line-height: 1.7; color: var(--c-ink-muted); }
 
@@ -273,9 +283,30 @@ main:focus { outline: none; }
 .shot:hover { translate: 0 -6px; scale: 1.01; }
 .number { transition: scale .3s; }
 .number:hover { scale: 1.08; }
-.faq details p { animation: rise .35s ease both; }
 .faq summary:hover { color: var(--c-signal-ink); }
+
+/* FAQ: an open question becomes a rounded card, and its answer slides open and closed */
+:root { interpolate-size: allow-keywords; }
+.faq details { transition: background-color .3s, padding .3s, border-radius .3s, border-color .3s; }
+.faq details[open] {
+  background: var(--c-surface); border-radius: var(--w-radius-faq); border-color: transparent;
+  padding-left: var(--w-faq-open-pad); padding-right: var(--w-faq-open-pad);
+}
+.faq details[open] + details { border-top-color: transparent; }
+.faq details::details-content {
+  height: 0; overflow: clip; opacity: 0;
+  transition: height .45s cubic-bezier(.2, .7, .2, 1), opacity .35s ease, content-visibility .45s allow-discrete;
+}
+.faq details[open]::details-content { height: auto; opacity: 1; }
+.faq details p { transition: translate .45s cubic-bezier(.2, .7, .2, 1); translate: 0 -8px; }
+.faq details[open] p { translate: 0 0; }
+@supports not selector(::details-content) {
+  .faq details p { animation: rise .35s ease both; translate: none; }  /* older browsers: the answer fades in */
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+@media (prefers-reduced-motion: reduce) {  /* separate: browsers without ::details-content would drop the rule above */
+  .faq details::details-content { transition: none !important; }
 }

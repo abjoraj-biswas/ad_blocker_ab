@@ -29,7 +29,10 @@ details[open] .plus{transform:rotate(45deg)}
 .nl{position:relative}.nl:after{content:"";position:absolute;left:0;right:0;bottom:-6px;height:2px;border-radius:2px;background:#EE4B2B;transform:scaleX(0);transition:transform .25s}.nl:hover:after{transform:scaleX(1)}
 .shot{transition:translate .5s cubic-bezier(.2,.7,.2,1),scale .5s}.shot:hover{translate:0 -6px;scale:1.01}
 .num{transition:scale .3s}.num:hover{scale:1.08}
-details p{animation:rise .35s ease both}summary:hover{color:#FF7A5C}
+:root{interpolate-size:allow-keywords}details{transition:background-color .3s,padding .3s,border-radius .3s,border-color .3s}details[open]{background:#1F1B16;border-radius:16px;border-color:transparent !important;padding-left:20px !important;padding-right:20px !important}details[open]+details{border-top-color:transparent !important}
+details::details-content{height:0;overflow:clip;opacity:0;transition:height .45s cubic-bezier(.2,.7,.2,1),opacity .35s ease,content-visibility .45s allow-discrete}details[open]::details-content{height:auto;opacity:1}
+details p{transition:translate .45s cubic-bezier(.2,.7,.2,1);translate:0 -8px}details[open] p{translate:0 0}summary:hover{color:#FF7A5C}.plus{transition:transform .35s cubic-bezier(.2,.7,.2,1.6) !important}
+@supports not selector(::details-content){details p{animation:rise .35s ease both;translate:none}}
 @supports (animation-timeline:view()){.rv{animation:rise linear both;animation-timeline:view();animation-range:entry 0% entry 40%}}
 @media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none !important;transition:none !important}}
 </style>

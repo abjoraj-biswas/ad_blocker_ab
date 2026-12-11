@@ -99,4 +99,6 @@
   --w-popup-shot-width: 240px;
   --w-stats-shot-width: 640px;
   --w-card-hover: #241F19;
+  --w-radius-faq: 16px;
+  --w-faq-open-pad: 20px;
 }

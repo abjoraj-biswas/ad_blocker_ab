@@ -5,17 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Snip: cut out ads and trackers</title>
 <meta name="description" content="A free, private ad blocker for Chrome, Mac and Windows. It cuts out ads and trackers in every browser and app, and nothing ever leaves your computer.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#16130F">
+<link rel="canonical" href="https://abjoraj-biswas.github.io/snip/">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="Snip">
 <meta property="og:title" content="Snip: cut out ads and trackers">
-<meta property="og:description" content="A free, private ad blocker for Chrome, Mac and Windows.">
+<meta property="og:description" content="A free, private ad blocker for Chrome, Mac and Windows. It cuts out ads and trackers in every browser and app, and nothing ever leaves your computer.">
 <meta property="og:url" content="https://abjoraj-biswas.github.io/snip/">
-<meta property="og:image" content="https://abjoraj-biswas.github.io/snip/images/app-dashboard.png">
-<meta property="og:image:alt" content="The Snip app dashboard showing protection on, 2,418 ads blocked today">
+<meta property="og:image" content="https://abjoraj-biswas.github.io/snip/images/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Snip. Ads? Snipped. A free, private ad blocker for Chrome, Mac and Windows.">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Snip: cut out ads and trackers">
+<meta name="twitter:description" content="A free, private ad blocker for Chrome, Mac and Windows.">
+<meta name="twitter:image" content="https://abjoraj-biswas.github.io/snip/images/social.png">
+<meta name="twitter:image:alt" content="Snip. Ads? Snipped. A free, private ad blocker for Chrome, Mac and Windows.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -46,14 +54,14 @@
 <main id="main" tabindex="-1">
 <section id="top" class="hero wrap" aria-labelledby="hero-title">
 <div class="power rise" aria-hidden="true"><div class="power-disc"><svg focusable="false"><use href="#snip"/></svg></div></div>
-<p class="news rise d1"><span class="dot" aria-hidden="true"></span>New in 1.5: one-click updates</p>
+<p class="news rise d1"><span class="dot" aria-hidden="true"></span><span id="news" data-for="1.5">New in 1.5: one-click updates</span></p>
 <h1 id="hero-title" class="rise d2">Ads? <span>Snipped.</span></h1>
 <p class="lead rise d3">A free, private ad blocker for Chrome, Mac and Windows. It cuts out ads and trackers in every browser and app, and nothing ever leaves your computer.</p>
 <div class="hero-actions rise d4">
-<a class="btn btn-primary btn-large" href="#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/></svg>Download for Mac</a>
-<a class="btn btn-outline btn-large" href="#download">Windows and Chrome</a>
+<a class="btn btn-primary btn-large" id="hero-download" href="https://github.com/abjoraj-biswas/snip/releases/latest" data-dl="mac"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/></svg><span>Download for Mac</span></a>
+<a class="btn btn-outline btn-large" id="hero-other" href="#download">Windows and Chrome</a>
 </div>
-<p class="hero-meta rise d5">Version 1.5.0 · Free and open source · No account needed</p>
+<p class="hero-meta rise d5">Version <span id="hero-version">1.5.0</span> · Free and open source · No account needed</p>
 </section>
 
 <div class="shots wrap">
@@ -105,11 +113,13 @@
 <section id="download" class="download wrap" aria-labelledby="download-title">
 <h2 id="download-title" class="section-title display rv">Get Snip</h2>
 <p class="download-intro">Free forever. Use the app and the extension together for the best result.</p>
+<p class="platform-note" id="platform-note" hidden>Snip runs on Mac and Windows computers. Open this page on one of them to download it.</p>
 <ul class="platforms" role="list">
-<li class="card rv platform platform-best"><span class="badge">Recommended for your Mac</span><h3 class="display">Mac</h3><p>For Macs with Apple chips (M1 or newer). Right-click and choose Open the first time.</p><a class="btn btn-primary" href="https://github.com/abjoraj-biswas/snip/releases/latest">Download for Mac</a></li>
-<li class="card rv platform"><span class="badge">Installer or portable</span><h3 class="display">Windows</h3><p>For Windows 10 and 11. If SmartScreen warns you, click More info, then Run anyway.</p><a class="btn btn-outline" href="https://github.com/abjoraj-biswas/snip/releases/latest">Download for Windows</a></li>
-<li class="card rv platform"><span class="badge">Chrome 111 or newer</span><h3 class="display">Chrome extension</h3><p>Unzip it, open chrome://extensions, turn on Developer mode and click Load unpacked.</p><a class="btn btn-outline" href="https://github.com/abjoraj-biswas/snip/releases/latest">Download for Chrome</a></li>
+<li class="card rv platform platform-best" data-platform="mac"><span class="badge" data-best="Recommended for your Mac" data-other="Apple chip (M1 or newer)">Recommended for your Mac</span><h3 class="display">Mac</h3><p>For Macs with Apple chips (M1 or newer). Right-click and choose Open the first time.</p><a class="btn btn-primary" href="https://github.com/abjoraj-biswas/snip/releases/latest" data-dl="mac">Download for Mac</a><p class="file" data-file="mac" hidden></p></li>
+<li class="card rv platform" data-platform="win"><span class="badge" data-best="Recommended for your PC" data-other="Installer or portable">Installer or portable</span><h3 class="display">Windows</h3><p>For Windows 10 and 11. If SmartScreen warns you, click More info, then Run anyway.</p><a class="btn btn-outline" href="https://github.com/abjoraj-biswas/snip/releases/latest" data-dl="win">Download for Windows</a><p class="file" data-file="win" hidden></p><p class="file"><a href="https://github.com/abjoraj-biswas/snip/releases/latest" data-dl="win-portable">Portable version (zip)</a><span data-file="win-portable" hidden></span></p></li>
+<li class="card rv platform" data-platform="chrome"><span class="badge">Chrome 111 or newer</span><h3 class="display">Chrome extension</h3><p>Unzip it, open chrome://extensions, turn on Developer mode and click Load unpacked.</p><a class="btn btn-outline" href="https://github.com/abjoraj-biswas/snip/releases/latest" data-dl="chrome">Download for Chrome</a><p class="file" data-file="chrome" hidden></p></li>
 </ul>
+<p class="release-links"><a href="https://github.com/abjoraj-biswas/snip/releases/latest" data-release>Release notes</a><span aria-hidden="true"> · </span><a href="https://github.com/abjoraj-biswas/snip/releases/latest" data-dl="sums">Checksums (SHA-256)</a></p>
 </section>
 
 <section id="faq" class="faq wrap" aria-labelledby="faq-title">
@@ -129,5 +139,6 @@
 </div>
 </footer>
 </div>
+<script src="js/site.js" defer></script>
 </body>
 </html>

@@ -1,5 +1,7 @@
 # Snip
 
+**Website: <https://abjoraj-biswas.github.io/snip/>**
+
 **Snip: cut out ads and trackers.** A personal ad blocker: a Chrome extension plus a desktop
 app for **macOS** and **Windows**. **Current version: 1.5.0** (extension and apps).
 
@@ -123,21 +125,34 @@ Reload the extension and restart the app (or rebuild the .app). Don't edit `toke
 
 ### The website (`website/`)
 
-Plain HTML and CSS, no build step and no scripts: `website/index.html` follows the approved
-design in `design/website/index.html`. Its colours and sizes come from `design/tokens.json`
-(dark colours, plus the `website` section), through `website/css/tokens.css`. The fonts are
-self-hosted (`website/fonts/`, with their OFL licences), and nothing is loaded from another
-site, so visitors aren't tracked. `.github/workflows/pages.yml` publishes the folder to GitHub
-Pages on every push to `main` that changes it.
+**<https://abjoraj-biswas.github.io/snip/>**: plain HTML, CSS and one small script, with no
+build step. `website/index.html` follows the approved design in `design/website/index.html`,
+animations included. Colours and sizes come from `design/tokens.json` (dark colours, plus the
+`website` section), through `website/css/tokens.css`. The fonts are self-hosted
+(`website/fonts/`, with their OFL licences), and the only request to another site is the one
+to GitHub's API for the latest release, so visitors aren't tracked.
+
+`website/js/site.js` picks the download for the visitor's computer (Mac, Windows, or the
+Download section for anything else) and fills in the real files, sizes and version from the
+latest published release (kept for an hour). Without JavaScript, or if GitHub can't be
+reached, every download link goes to the latest release page.
+
+`.github/workflows/pages.yml` publishes the folder to GitHub Pages on every push to `main`
+that changes it, and can be run by hand (Actions → Website (GitHub Pages) → Run workflow).
+It needs **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 
 | To update | Run |
 |---|---|
 | Colours or sizes | `node design/build-tokens.js` |
+| The site's address (custom domain) | edit `design/website.json`, then `node design/build-website-meta.js` (canonical and sharing tags, robots.txt, sitemap.xml, and the links in this README, the release notes, the app and the extension) |
 | Fonts | download the two variable fonts from google/fonts, then `python design/build-website-fonts.py <folder>` (needs `fonttools` and `brotli`) |
-| Extension screenshots | `node design/website-screenshots.mjs <shots folder>` (needs Playwright) |
+| Extension screenshots, sharing image | `node design/website-screenshots.mjs <shots folder>` (needs Playwright) |
 | App screenshot | capture Snip.app with demo data, as described in `design/website-images.sh` |
 | Images (WebP + PNG) | `design/website-images.sh <shots folder>` |
 | Version number | `node scripts/bump-version.mjs <version>` (also changes the website) |
+| Test the downloads | `node design/test-website.mjs` (mocked GitHub API: Mac, Windows, Linux, phones, failures, missing files, cache, no JavaScript) |
+
+Screenshots of the site next to the design, at 1440, 390 and 320 px, are in `screenshots/website/`.
 
 **To change the logo**, replace the files in `logo/` and run
 `node chrome-extension/scripts/generate-icons.js` and `make_icons.py` in `desktop-mac/` or
