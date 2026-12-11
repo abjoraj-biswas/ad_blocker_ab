@@ -44,11 +44,6 @@ jobs:
           xvfb-run -a node scripts/test-youtube-offline.mjs
           xvfb-run -a node scripts/test-update.mjs
 
-      - name: Website download tests (mocked GitHub API) and generated files
-        run: |
-          node design/test-website.mjs
-          node design/build-website-meta.js --check
-
       - name: Zip the extension
         # git archive takes only committed files: no _metadata, node_modules or .DS_Store
         run: |

@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="180 180 664 664">
-  <defs>
-    <clipPath id="urm"><polygon points="-512,-562.9116882454314 1536,1485.0883117545686 1536,-1000"/></clipPath>
-    <clipPath id="llm"><polygon points="-512,-461.08831175456856 1536,1586.9116882454314 -1000,2000"/></clipPath>
-  </defs>
-  <g fill="#EE4B2B">
-    <g transform="translate(20,20)"><circle cx="512" cy="512" r="300" clip-path="url(#urm)"/></g>
-    <g transform="translate(-20,-20)"><circle cx="512" cy="512" r="300" clip-path="url(#llm)"/></g>
-  </g></svg>
