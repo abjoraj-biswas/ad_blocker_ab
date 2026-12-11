@@ -7,7 +7,6 @@
  * Writes:
  *   chrome-extension/styles/tokens.css   CSS custom properties (light + dark)
  *   desktop-shared/theme.py              Python constants for CustomTkinter
- *   website/css/tokens.css               the website's CSS (design/build-website-tokens.js)
  *
  * Both UIs read colours, sizes and spacing ONLY from these generated files.
  */
@@ -115,4 +114,3 @@ for (const [rel, text] of out) {
   fs.writeFileSync(file, text);
   console.log('wrote', rel);
 }
-require('./build-website-tokens.js').build();

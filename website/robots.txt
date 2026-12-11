@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://abjoraj-biswas.github.io/snip/sitemap.xml

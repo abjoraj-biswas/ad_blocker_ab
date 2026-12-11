@@ -234,9 +234,6 @@ class Updates:
                              lambda m: W.Toggle(m, self._on_beta, s["beta_updates"]))
         self.ext_btn = app._row(card, "Chrome extension", "", lambda m: small_button(m, "Install", self._extension))
         self.ext_desc = app._row_desc
-        site = platform_base.WEBSITE_URL.split("//", 1)[-1].rstrip("/")
-        app._row(card, "Website", f"{site}: downloads, help and what's new.",
-                 lambda m: small_button(m, "Open", lambda: webbrowser.open(platform_base.WEBSITE_URL)))
         self._refresh_settings()
 
     def _refresh_settings(self) -> None:

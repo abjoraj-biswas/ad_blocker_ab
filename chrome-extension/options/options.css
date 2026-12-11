@@ -300,8 +300,6 @@ nav a[aria-selected="true"] .count { background: transparent; color: inherit; }
 .about-hint { line-height: 1.5; }
 .about-switch { padding-top: var(--s-4); border-top: 1px solid var(--c-line); flex-wrap: nowrap; cursor: pointer; }
 .about-switch .about-text { flex-basis: 0; }
-.about-link { padding-top: var(--s-4); border-top: 1px solid var(--c-line); }
-.about-link .btn { text-decoration: none; }
 
 .switch {
   flex: none;

@@ -1,4 +1,0 @@
-{
-  "$comment": "The website's address. Change it here (for example for a custom domain), then run `node design/build-website-meta.js`: it updates the canonical and sharing tags, robots.txt, sitemap.xml and every link to the site (README, release notes, the app, the extension). Must end with /.",
-  "url": "https://abjoraj-biswas.github.io/snip/"
-}
