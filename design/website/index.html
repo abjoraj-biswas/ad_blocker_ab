@@ -13,6 +13,7 @@ a{color:#F5F0E8;text-decoration:none}a:hover{color:#FF7A5C}
 summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
 details[open] .plus{transform:rotate(45deg)}
 @media (max-width:720px){.hide-sm{display:none !important}}
+.grid{-webkit-mask-image:radial-gradient(ellipse 55% 45% at 50% 45%,#000 20%,transparent 75%);mask-image:radial-gradient(ellipse 55% 45% at 50% 45%,#000 20%,transparent 75%)}
 @keyframes rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
 @keyframes breathe{0%,100%{transform:scale(.94);opacity:.35}50%{transform:scale(1.06);opacity:.7}}
 @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}
@@ -34,12 +35,18 @@ details::details-content{height:0;overflow:clip;opacity:0;transition:height .45s
 details p{transition:translate .45s cubic-bezier(.2,.7,.2,1);translate:0 -8px}details[open] p{translate:0 0}summary:hover{color:#FF7A5C}.plus{transition:transform .35s cubic-bezier(.2,.7,.2,1.6) !important}
 @supports not selector(::details-content){details p{animation:rise .35s ease both;translate:none}}
 @supports (animation-timeline:view()){.rv{animation:rise linear both;animation-timeline:view();animation-range:entry 0% entry 40%}}
-@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none !important;transition:none !important}}
+@supports (animation-timeline:view()){.zoom{animation:zoomin linear both;animation-timeline:view();animation-range:entry 0% cover 45%}
+.glide{animation:glidein linear both;animation-timeline:view();animation-range:entry 60% cover 55%}
+.words{view-timeline:--words block}.w{color:#433C33;animation:lit linear both;animation-timeline:--words}.w.s{animation-name:lits}}
+@keyframes zoomin{from{scale:.9;translate:0 32px}to{scale:1;translate:0 0}}
+@keyframes glidein{from{opacity:0;translate:56px 24px}to{opacity:1;translate:0 0}}
+@keyframes lit{to{color:#F5F0E8}}@keyframes lits{to{color:#EE4B2B}}
+@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none !important;transition:none !important}.w{color:#F5F0E8 !important}.w.s{color:#EE4B2B !important}}
 </style>
 
 </head>
 <body>
-<div style="background: #16130F; color: #F5F0E8; font-family: Manrope, system-ui, sans-serif; min-height: 100vh; overflow: hidden">
+<div style="background: #16130F; color: #F5F0E8; font-family: Manrope, system-ui, sans-serif; min-height: 100vh; overflow-x: clip">
 <svg width="0" height="0" style="position: absolute" aria-hidden="true"><defs><clipPath id="snipA"><polygon points="-512,-562.9 1536,1485.1 1536,-1000"></polygon></clipPath><clipPath id="snipB"><polygon points="-512,-461.1 1536,1586.9 -1000,2000"></polygon></clipPath><symbol id="snip" viewBox="180 180 664 664"><g fill="currentColor"><g transform="translate(20,20)"><circle cx="512" cy="512" r="300" clip-path="url(#snipA)"></circle></g><g transform="translate(-20,-20)"><circle cx="512" cy="512" r="300" clip-path="url(#snipB)"></circle></g></g></symbol></defs></svg>
 
 <header style="max-width: 1200px; margin: 0 auto; padding: 24px 32px; display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap">
@@ -48,12 +55,7 @@ details p{transition:translate .45s cubic-bezier(.2,.7,.2,1);translate:0 -8px}de
 <a class="btn btn-p" href="#download" style="display: inline-flex; align-items: center; height: 44px; padding: 0 22px; border-radius: 999px; background: #D63F21; color: #FFFFFF; font-weight: 600; font-size: 15px">Download</a>
 </header>
 
-<section id="top" style="max-width: 1200px; margin: 0 auto; padding: 72px 32px 40px; display: flex; flex-direction: column; align-items: center; text-align: center">
-<div class="rise" style="position: relative; width: 220px; height: 220px; display: grid; place-items: center; margin-bottom: 40px">
-<div class="halo" style="position: absolute; inset: 0; border-radius: 50%; background: #3A1D15; opacity: 0.5"></div>
-<div style="position: absolute; inset: 18px; border-radius: 50%; background: #3A1D15; opacity: 0.9"></div>
-<div class="disc" style="position: relative; width: 150px; height: 150px; border-radius: 50%; background: #EE4B2B; display: grid; place-items: center; box-shadow: 0 20px 60px -16px rgba(238,75,43,0.7)"><svg width="60" height="60" style="color: #FFFFFF" aria-hidden="true"><use href="#snip"></use></svg></div>
-</div>
+<section id="top" style="position: relative; max-width: 1200px; margin: 0 auto; padding: 112px 32px 48px; display: flex; flex-direction: column; align-items: center; text-align: center">
 <p class="rise d1" style="margin: 0 0 20px; display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; border: 1px solid #2E2922; background: #1F1B16; color: #A39C92; font-size: 13px; font-weight: 500"><span class="dot" style="width: 6px; height: 6px; border-radius: 50%; background: #EE4B2B"></span>New in 1.5: one-click updates</p>
 <h1 class="rise d2" style="margin: 0; font-family: Unbounded, sans-serif; font-weight: 600; font-size: clamp(40px, 6.2vw, 80px); line-height: 1.1; letter-spacing: -0.015em; padding-bottom: 0.08em; text-wrap: balance">Ads? <span style="color: #EE4B2B; white-space: nowrap">Snipped.</span></h1>
 <p class="rise d3" style="margin: 24px 0 0; max-width: 620px; font-size: 19px; line-height: 1.6; color: #A39C92">A free, private ad blocker for Chrome, Mac and Windows. It cuts out ads and trackers in every browser and app, and nothing ever leaves your computer.</p>
@@ -64,10 +66,16 @@ details p{transition:translate .45s cubic-bezier(.2,.7,.2,1);translate:0 -8px}de
 <p class="rise d5" style="margin: 18px 0 0; font-size: 13px; color: #A39C92">Version 1.5.0 · Free and open source · No account needed</p>
 </section>
 
-<section style="max-width: 1200px; margin: 0 auto; padding: 32px 32px 96px">
-<div class="rise d5" style="position: relative; max-width: 1000px; margin: 0 auto">
-<img src="images/app-dashboard.png" class="shot" alt="The Snip app dashboard showing protection on, 2,418 ads blocked today" style="display: block; width: 100%; height: auto; border-radius: 20px; border: 1px solid #2E2922; box-shadow: 0 40px 120px -40px rgba(238,75,43,0.35)">
-<img class="hide-sm float" src="images/extension-popup.png" alt="The Snip Chrome extension popup" style="position: absolute; right: -48px; bottom: -64px; width: 240px; height: auto; border-radius: 18px; border: 1px solid #433C33; box-shadow: 0 30px 80px -20px rgba(0,0,0,0.8)">
+<section style="position: relative; padding: 8px 32px 140px">
+<div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: -360px; height: 1100px; background: radial-gradient(ellipse 46% 52% at 50% 42%, rgba(238,75,43,0.20), rgba(238,75,43,0.06) 45%, transparent 72%); pointer-events: none"></div>
+<div aria-hidden="true" class="grid" style="position: absolute; left: 0; right: 0; top: -300px; height: 1000px; background-image: linear-gradient(rgba(245,240,232,0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(245,240,232,0.045) 1px, transparent 1px); background-size: 72px 72px; background-position: center top; pointer-events: none"></div>
+<div class="zoom" style="position: relative; max-width: 1080px; margin: 0 auto">
+<div class="win" style="border-radius: 16px; overflow: hidden; background: #1F1B16; border: 1px solid rgba(245,240,232,0.10); box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 70px 140px -50px rgba(0,0,0,0.95), 0 40px 110px -40px rgba(238,75,43,0.45)">
+<div style="height: 42px; display: flex; align-items: center; gap: 8px; padding: 0 16px; background: #1A1713; border-bottom: 1px solid rgba(245,240,232,0.06)"><span style="width: 12px; height: 12px; border-radius: 50%; background: #FF5F57"></span><span style="width: 12px; height: 12px; border-radius: 50%; background: #FEBC2E"></span><span style="width: 12px; height: 12px; border-radius: 50%; background: #28C840"></span><span style="flex: 1; margin-right: 52px; text-align: center; font-size: 13px; font-weight: 600; color: #A39C92">Snip</span></div>
+<img src="images/app-dashboard.png" alt="The Snip app on a Mac: protection on, 2,418 ads blocked today" style="display: block; width: 100%; height: auto">
+</div>
+<div aria-hidden="true" style="position: absolute; left: -80px; right: -80px; bottom: -4px; height: 34%; background: linear-gradient(to bottom, rgba(22,19,15,0), rgba(22,19,15,0.85) 60%, #16130F); pointer-events: none"></div>
+<img class="hide-sm glide" src="images/extension-popup.png" alt="The Snip Chrome extension popup" style="position: absolute; right: clamp(-150px, -9vw, -40px); bottom: 16%; width: 232px; height: auto; border-radius: 18px; border: 1px solid rgba(245,240,232,0.12); box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 40px 90px -20px rgba(0,0,0,0.9)">
 </div>
 </section>
 
@@ -77,6 +85,10 @@ details p{transition:translate .45s cubic-bezier(.2,.7,.2,1);translate:0 -8px}de
 <div class="rv"><div class="num" style="font-family: Unbounded, sans-serif; font-weight: 600; font-size: 36px; letter-spacing: -0.02em">3</div><div style="margin-top: 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #A39C92">trusted blocklists to choose from</div></div>
 <div class="rv"><div class="num" style="font-family: Unbounded, sans-serif; font-weight: 600; font-size: 36px; letter-spacing: -0.02em">0</div><div style="margin-top: 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #A39C92">bytes of your data collected</div></div>
 </div>
+</section>
+
+<section style="max-width: 1040px; margin: 0 auto; padding: 160px 32px 40px">
+<p class="words" style="margin: 0; text-align: center; font-family: Unbounded, sans-serif; font-weight: 600; font-size: clamp(28px, 4.2vw, 54px); line-height: 1.25; letter-spacing: -0.02em; color: #F5F0E8"><span class="w" style="animation-range: cover 18% cover 26%">Ads</span> <span class="w" style="animation-range: cover 20% cover 28%">slow</span> <span class="w" style="animation-range: cover 22% cover 30%">pages</span> <span class="w" style="animation-range: cover 24% cover 32%">down.</span> <span class="w" style="animation-range: cover 26% cover 34%">Trackers</span> <span class="w" style="animation-range: cover 28% cover 36%">follow</span> <span class="w" style="animation-range: cover 30% cover 38%">you</span> <span class="w" style="animation-range: cover 32% cover 40%">around.</span> <span class="w s" style="animation-range: cover 34% cover 42%">Snip</span> <span class="w" style="animation-range: cover 36% cover 44%">quietly</span> <span class="w" style="animation-range: cover 38% cover 46%">cuts</span> <span class="w" style="animation-range: cover 40% cover 48%">them</span> <span class="w" style="animation-range: cover 42% cover 50%">out,</span> <span class="w" style="animation-range: cover 44% cover 52%">so</span> <span class="w" style="animation-range: cover 46% cover 54%">the</span> <span class="w" style="animation-range: cover 48% cover 56%">internet</span> <span class="w" style="animation-range: cover 50% cover 58%">feels</span> <span class="w" style="animation-range: cover 52% cover 60%">like</span> <span class="w" style="animation-range: cover 54% cover 62%">yours</span> <span class="w" style="animation-range: cover 56% cover 64%">again.</span></p>
 </section>
 
 <section id="features" style="max-width: 1200px; margin: 0 auto; padding: 112px 32px 48px">

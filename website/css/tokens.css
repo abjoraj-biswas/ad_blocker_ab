@@ -95,10 +95,20 @@
   --w-radius-popup: 18px;
   --w-icon-disc: 48px;
   --w-icon: 22px;
-  --w-shot-width: 1000px;
-  --w-popup-shot-width: 240px;
+  --w-stage-width: 1080px;
+  --w-stage-grid: 72px;
+  --w-window-bar: 42px;
+  --w-radius-window: 16px;
+  --w-stage-popup-width: 232px;
   --w-stats-shot-width: 640px;
   --w-card-hover: #241F19;
   --w-radius-faq: 16px;
   --w-faq-open-pad: 20px;
+  --w-words-width: 1040px;
+  --w-font-words-min: 28px;
+  --w-font-words-max: 54px;
+  --w-window-bar-bg: #1A1713;
+  --w-traffic-close: #FF5F57;
+  --w-traffic-minimize: #FEBC2E;
+  --w-traffic-zoom: #28C840;
 }

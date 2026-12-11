@@ -147,12 +147,12 @@ It needs **Settings → Pages → Build and deployment → Source: GitHub Action
 | The site's address (custom domain) | edit `design/website.json`, then `node design/build-website-meta.js` (canonical and sharing tags, robots.txt, sitemap.xml, and the links in this README, the release notes, the app and the extension) |
 | Fonts | download the two variable fonts from google/fonts, then `python design/build-website-fonts.py <folder>` (needs `fonttools` and `brotli`) |
 | Extension screenshots, sharing image | `node design/website-screenshots.mjs <shots folder>` (needs Playwright) |
-| App screenshot | capture Snip.app with demo data, as described in `design/website-images.sh` |
-| Images (WebP + PNG) | `design/website-images.sh <shots folder>` |
+| App screenshot | capture Snip.app with demo data, as described in `design/website-images.sh`. Only the window content is used: the site draws the window frame, and `design/website-clean-edges.py` paints over the title-bar line and the rounded corners |
+| Images (WebP + PNG) | `design/website-images.sh <shots folder>` (needs `cwebp`, and Pillow for the app screenshot) |
 | Version number | `node scripts/bump-version.mjs <version>` (also changes the website) |
 | Test the downloads | `node design/test-website.mjs` (mocked GitHub API: Mac, Windows, Linux, phones, failures, missing files, cache, no JavaScript) |
 
-Screenshots of the site next to the design, at 1440, 390 and 320 px, are in `screenshots/website/`.
+Screenshots of the site next to the design, at 1440, 390 and 320 px, are in `screenshots/website/`, with a side-by-side video of the scroll effects (`scroll-1440.mp4`). The scroll effects (the app window growing into place, the popup gliding in, the words lighting up) need scroll-driven animations; other browsers show the static layout, and reduced motion turns them off.
 
 **To change the logo**, replace the files in `logo/` and run
 `node chrome-extension/scripts/generate-icons.js` and `make_icons.py` in `desktop-mac/` or
