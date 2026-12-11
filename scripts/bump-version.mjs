@@ -23,7 +23,8 @@ const PLACES = [
   ['desktop-mac/Snip.spec', `('CFBundleShortVersionString': ')${V}(')`],
   ['desktop-mac/Snip.spec', `('CFBundleVersion': ')${V}(')`],
   ['desktop-windows/installer/Snip.iss', `(#define AppVersion ")${V}(")`],
-  ['README.md', `(\\*\\*Current version: )${V}(\\*\\*)`]
+  ['README.md', `(\\*\\*Current version: )${V}(\\*\\*)`],
+  ['website/index.html', `(id="hero-version">)${V}(<)`]
 ];
 
 const file = (rel) => path.join(ROOT, rel);

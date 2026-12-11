@@ -41,6 +41,7 @@ import legacy
 APP_NAME = "Snip"
 APP_VERSION = "1.5.0"
 TAGLINE = "Snip: cut out ads and trackers."
+WEBSITE_URL = "https://abjoraj-biswas.github.io/snip/"  # set by design/build-website-meta.js from design/website.json
 SHARED_DIR = Path(__file__).resolve().parent
 
 
