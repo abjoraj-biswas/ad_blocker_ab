@@ -43,7 +43,9 @@ folder aren't needed after the upgrade; delete them whenever you like.
 ```
 adblocker/
   chrome-extension/   the Chrome extension
-  design/             tokens.json + build-tokens.js (one theme for everything)
+  design/             tokens.json + build-tokens.js (one theme for everything),
+                      website/ (the approved website design)
+  website/            the website, published on GitHub Pages (plain HTML and CSS)
   logo/               the logo artwork, all sizes
   desktop-shared/     ALL desktop app logic, used by both apps:
                         hosts_manager.py  the marked hosts-file section (pure, tested)
@@ -72,7 +74,8 @@ adblocker/
                       installer/Snip.iss, tests/
   scripts/            bump-version.mjs (one version number everywhere)
   release/            release notes and the release page's screenshots
-  .github/workflows/  build-mac.yml, build-windows.yml, build-extension.yml, release.yml
+  .github/workflows/  build-mac.yml, build-windows.yml, build-extension.yml, release.yml,
+                      pages.yml (publishes website/)
 ```
 
 Each app's `main.py` is a few lines: it makes `../desktop-shared` importable (when run from
@@ -99,7 +102,7 @@ and one set of design tokens.
 | `logo/` | The logo ("The Cut"): app icon, mark, menu bar icon. See `logo/brand-sheet.png`. |
 | `design/tokens.json` | **The single source of truth**: colours (light and dark), font sizes, spacing, corner radius. |
 | `design/build-shapes-font.py` | Builds `desktop-shared/assets/fonts/SnipShapes.ttf` (the Mac app's icons) from `desktop-shared/render.py`. Run it again after changing an icon; needs `fonttools` and `Pillow`. |
-| `design/build-tokens.js` | Generates `chrome-extension/styles/tokens.css` and `desktop-shared/theme.py` from the tokens. |
+| `design/build-tokens.js` | Generates `chrome-extension/styles/tokens.css`, `desktop-shared/theme.py` and `website/css/tokens.css` from the tokens. |
 | `chrome-extension/styles/components.css` | Shared extension components: toggle, pill, stat card, buttons, inputs, list rows. |
 | `chrome-extension/fonts/`, `desktop-shared/assets/fonts/` | Unbounded and Manrope, bundled locally (SIL Open Font License, see the `*-OFL.txt` files). No web fonts. The extension has the variable fonts; `design/build-fonts.py` makes the desktop apps' files from them. |
 
@@ -117,6 +120,24 @@ node design/build-tokens.js      # regenerates tokens.css and theme.py
 
 Reload the extension and restart the app (or rebuild the .app). Don't edit `tokens.css` or
 `theme.py` by hand, because the script overwrites them.
+
+### The website (`website/`)
+
+Plain HTML and CSS, no build step and no scripts: `website/index.html` follows the approved
+design in `design/website/index.html`. Its colours and sizes come from `design/tokens.json`
+(dark colours, plus the `website` section), through `website/css/tokens.css`. The fonts are
+self-hosted (`website/fonts/`, with their OFL licences), and nothing is loaded from another
+site, so visitors aren't tracked. `.github/workflows/pages.yml` publishes the folder to GitHub
+Pages on every push to `main` that changes it.
+
+| To update | Run |
+|---|---|
+| Colours or sizes | `node design/build-tokens.js` |
+| Fonts | download the two variable fonts from google/fonts, then `python design/build-website-fonts.py <folder>` (needs `fonttools` and `brotli`) |
+| Extension screenshots | `node design/website-screenshots.mjs <shots folder>` (needs Playwright) |
+| App screenshot | capture Snip.app with demo data, as described in `design/website-images.sh` |
+| Images (WebP + PNG) | `design/website-images.sh <shots folder>` |
+| Version number | `node scripts/bump-version.mjs <version>` (also changes the website) |
 
 **To change the logo**, replace the files in `logo/` and run
 `node chrome-extension/scripts/generate-icons.js` and `make_icons.py` in `desktop-mac/` or
